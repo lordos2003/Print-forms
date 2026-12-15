@@ -75,8 +75,8 @@ if os.path.exists(UPD):
     assert test_q2[0][1] == 312, f"total УПД: {test_q2[0][1]}"
     import xlrd
     sv = xlrd.open_workbook(test_q2[0][0]).sheet_by_name("Услуги")
-    assert sv.cell_value(1, 8) == "21.01", sv.cell_value(1, 8)  # счет НДС из поля
-    assert sv.cell_value(1, 7) == "Услуга переработки давальческого сырья"
+    assert sv.cell_value(1, 7) == "21.01", sv.cell_value(1, 7)  # счет НДС из поля
+    assert sv.cell_value(1, 6) == "Услуга переработки давальческого сырья"
     print("worker УПД: OK ->", os.path.basename(test_q2[0][0]))
 
 # 4. Прогон через интерфейс

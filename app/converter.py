@@ -654,10 +654,9 @@ SERVICE_SHEET = "Услуги"
 SERVICE_COST_ITEM = "Услуга переработки давальческого сырья"
 SERVICE_HEADERS = (
     "Наименование товара", "Количество", "Цена за единицу", "Стоимость товаров",
-    "Налоговая ставка", "Сумма налога", "Стоимость товаров с налогом",
-    "Статья затрат", "Счет НДС",
+    "Налоговая ставка", "Сумма налога", "Статья затрат", "Счет НДС",
 )
-SERVICE_COL_WIDTHS = (15246, 2816, 3840, 4352, 4096, 3072, 6912, 9728, 2503)
+SERVICE_COL_WIDTHS = (15246, 2816, 3840, 4352, 4096, 3072, 9728, 2503)
 
 _UPD_MARKERS = ("универсальный передаточный документ", "счет-фактура", "счёт-фактура")
 
@@ -1019,7 +1018,9 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
 
     Одна строка УПД — одна строка файла: Наименование товара | Количество |
     Цена за единицу | Стоимость товаров | Налоговая ставка | Сумма налога |
-    Стоимость товаров с налогом | Статья затрат (константа) | Счет НДС.
+    Статья затрат (константа) | Счет НДС. «Стоимость с налогом» («Всего»)
+    не выгружаем: 1С считает ее сама (Сумма + НДС), а автоматическая
+    «Нумерация колонок» загрузчика тогда совпадает с файлом 1:1.
     Суммы — числами, статья затрат и счет — текстом (формат «@», как «Счет
     учета» в файле «Продукты»). Единицу измерения не выгружаем: в 1С «шт»
     подставляется автоматически по совпавшей номенклатуре.
@@ -1040,7 +1041,7 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
     for col, width in enumerate(SERVICE_COL_WIDTHS):
         sheet.col(col).width = width
     for col, header in enumerate(SERVICE_HEADERS):
-        sheet.write(0, col, header, text_style if col == 8 else plain)
+        sheet.write(0, col, header, text_style if col == 7 else plain)
     for r, s in enumerate(items, start=1):
         sheet.write(r, 0, s.name, plain)
         if s.qty is not None:
@@ -1053,10 +1054,8 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
             sheet.write(r, 4, s.rate, plain)
         if s.tax is not None:
             sheet.write(r, 5, round(s.tax, 6), plain)
-        if s.total is not None:
-            sheet.write(r, 6, round(s.total, 6), plain)
-        sheet.write(r, 7, SERVICE_COST_ITEM, text_style)  # статья затрат — текстом, как счет
-        sheet.write(r, 8, vat_account, text_style)
+        sheet.write(r, 6, SERVICE_COST_ITEM, text_style)  # статья затрат — текстом, как счет
+        sheet.write(r, 7, vat_account, text_style)
 
     book.save(out_path)
 
