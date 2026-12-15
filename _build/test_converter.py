@@ -24,6 +24,19 @@ assert converter._report_stamp("Универсальный передаточн�
     == "№ 685 от 23.11.2026"
 assert converter._report_stamp("Счет-фактура № 685 от 23.11.26") == "№ 685 от 23.11.2026"
 
+# --- Проверки без фикстур: имена услуг УПД ----------------------------------------
+# префикс «Изготовление …» снимается для любых позиций (кассеты, отливы и т.д.)
+assert converter._clean_service_name(
+    "Изготовление фасадных кассет т1-т1 Кассета фасадная КИ, 600х380х") == \
+    "т1-т1 Кассета фасадная КИ, 600х380х"
+assert converter._clean_service_name("Изготовление фасадных отливов Отлив, 2400х267х") == \
+    "Отлив, 2400х267х"
+assert converter._clean_service_name("Изготовление отливов Отлив, 2400х267х") == \
+    "Отлив, 2400х267х"
+assert converter._clean_service_name("Изготовление фасадных кассет") == \
+    "Изготовление фасадных кассет"  # целиком префикс не опустошаем
+assert converter._clean_service_name("Кассета фасадная") == "Кассета фасадная"
+
 # --- УПД в виде таблицы (xls/xlsx): колонки по шапке (синтетический файл) ---------
 import openpyxl
 
@@ -53,14 +66,13 @@ ux = converter.extract_upd(XLSX_UPD)
 assert ux.title == "Универсальный передаточный документ № 777 от 01.12.2026", ux.title
 assert len(ux.items) == 2, f"Строк услуг из xlsx: {len(ux.items)} (итог «Всего к оплате» не строка)"
 a, b = ux.items
-assert (a.name, a.unit, a.qty, a.price, a.cost, a.rate, a.tax, a.total) == \
-    ("Изготовление фасадных кассет т1-т1 Кассета фасадная КИ, 600х380х", "шт",
-     2.0, 636.07, 1272.14, "22%", 279.87, 1552.01), a
+assert (a.name, a.qty, a.price, a.cost, a.rate, a.tax, a.total) == \
+    ("т1-т1 Кассета фасадная КИ, 600х380х", 2.0, 636.07, 1272.14, "22%", 279.87, 1552.01), a
 assert (b.qty, b.price, b.cost, b.tax, b.total) == (1.0, 823.77, 823.77, 181.23, 1005.00), b
 SVC_X = os.path.join("_build", "test_services_x.xls")
 converter.make_form(XLSX_UPD, "10.01", SVC_X, "19.03")
 svx = xlrd.open_workbook(SVC_X).sheet_by_name("Услуги")
-assert svx.nrows == 3 and svx.cell_value(1, 0) == a.name and svx.cell_value(2, 2) == 1.0
+assert svx.nrows == 3 and svx.cell_value(1, 0) == a.name and svx.cell_value(2, 1) == 1.0
 print("УПД из xlsx (колонки по шапке, итог отброшен): OK")
 
 # --- Рабочие документы не публикуются: без фикстур тесты аккуратно пропускаем -----
@@ -247,14 +259,12 @@ assert converter.detect_doc_kind(UPD) == "упд", "УПД не распозна
 u = converter.extract_upd(UPD)
 print("УПД title:", u.title)
 S0 = u.items[0]
-assert S0.name == "Изготовление фасадных кассет т1-т1 Кассета фасадная КИ, " \
-                  "600х380х, АМГ2м 2,00 мм , без окраски", S0.name
-assert (S0.unit, S0.qty, S0.price, S0.cost) == ("шт", 1.0, 636.07, 636.07)
+assert S0.name == KASSETA.format("380"), S0.name
+assert (S0.qty, S0.price, S0.cost) == (1.0, 636.07, 636.07)
 assert (S0.rate, S0.tax, S0.total) == ("22%", 139.93, 776.0)
 # строка 7: наименование разорвано между страницами 2 и 3 — склеено
 S7 = u.items[6]
-assert S7.name == "Изготовление фасадных кассет т1-т1 Кассета фасадная КИ, " \
-                  "600х777х, АМГ2м 2,00 мм , без окраски", S7.name
+assert S7.name == KASSETA.format("777"), S7.name
 assert (S7.qty, S7.price, S7.cost, S7.tax, S7.total) == (1.0, 1518.03, 1518.03, 333.97, 1852.0)
 assert len(u.items) == 227, f"Строк услуг: {len(u.items)}, ожидалось 227"
 assert sum(s.qty for s in u.items) == 312, "Сумма штук по УПД должна быть 312"
@@ -262,10 +272,16 @@ assert sum(s.qty for s in u.items) == 312, "Сумма штук по УПД до
 assert round(sum(s.cost for s in u.items), 2) == 743887.63
 assert round(sum(s.tax for s in u.items), 2) == 163655.37
 assert round(sum(s.total for s in u.items), 2) == 907543.00
+# имена услуг = именам кассет из отчета (как мультимножество), без «Изготовление …»:
+# тогда 1С находит номенклатуру и сама подставляет единицу «шт»
+assert not any(s.name.startswith("Изготовление") for s in u.items), \
+    [s.name for s in u.items if s.name.startswith("Изготовление")][:3]
+assert sorted(s.name for s in u.items) == sorted(p.name for p in full.items), \
+    "Имена услуг не совпали с именами продукции отчета"
 # последние строки документа, «Всего к оплате» и подписи не попали в услуги
 assert all(s.name for s in u.items), "Есть строки с пустым наименованием"
 assert "Всего" not in u.items[-1].name, u.items[-1].name
-print(f"УПД № 685: {len(u.items)} строк услуг, 312 шт, суммы сходятся с «Всего к оплате»: OK")
+print(f"УПД № 685: {len(u.items)} строк услуг, 312 шт, суммы и имена сходятся с отчетом: OK")
 
 svc = converter.suggest_output_path(UPD, "_build")
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(svc)) == "Услуги № 685 от 23.11.2026.xls", svc
@@ -277,20 +293,19 @@ assert converter.is_services_path(svc) and not converter.is_services_path(sugges
 sb = xlrd.open_workbook(SVC_OUT, formatting_info=True)
 assert sb.sheet_names() == ["Услуги"], sb.sheet_names()
 sv = sb.sheet_by_name("Услуги")
-assert sv.ncols == 10, f"Колонок в «Услугах»: {sv.ncols}"
-assert [sv.cell_value(0, c) for c in range(10)] == list(converter.SERVICE_HEADERS)
+assert sv.ncols == 9, f"Колонок в «Услугах»: {sv.ncols}"
+assert [sv.cell_value(0, c) for c in range(9)] == list(converter.SERVICE_HEADERS)
 assert sv.cell_value(1, 0) == S0.name
-assert sv.cell_value(1, 1) == "шт"
-assert sv.cell_value(1, 2) == 1.0 and sv.cell_type(1, 2) == xlrd.XL_CELL_NUMBER
+assert sv.cell_value(1, 1) == 1.0 and sv.cell_type(1, 1) == xlrd.XL_CELL_NUMBER
+assert sv.cell_value(1, 2) == 636.07 and sv.cell_type(1, 2) == xlrd.XL_CELL_NUMBER
 assert sv.cell_value(1, 3) == 636.07 and sv.cell_type(1, 3) == xlrd.XL_CELL_NUMBER
-assert sv.cell_value(1, 4) == 636.07 and sv.cell_type(1, 4) == xlrd.XL_CELL_NUMBER
-assert sv.cell_value(1, 5) == "22%"
-assert sv.cell_value(1, 6) == 139.93 and sv.cell_type(1, 6) == xlrd.XL_CELL_NUMBER
-assert sv.cell_value(1, 7) == 776.0 and sv.cell_type(1, 7) == xlrd.XL_CELL_NUMBER
-assert sv.cell_value(1, 8) == "Услуга переработки давальческого сырья"
-assert sv.cell_value(1, 9) == "19.03" and sv.cell_type(1, 9) == xlrd.XL_CELL_TEXT
-assert sv.cell_value(sv.nrows - 1, 9) == "19.03", "Счет НДС на последней строке"
-assert sum(sv.cell_value(r, 2) for r in range(1, sv.nrows)) == 312, "сумма количеств на листе"
-print(f"Файл «Услуги»: {sv.nrows - 1} строк, статья затрат и счет НДС на месте: OK")
+assert sv.cell_value(1, 4) == "22%"
+assert sv.cell_value(1, 5) == 139.93 and sv.cell_type(1, 5) == xlrd.XL_CELL_NUMBER
+assert sv.cell_value(1, 6) == 776.0 and sv.cell_type(1, 6) == xlrd.XL_CELL_NUMBER
+assert sv.cell_value(1, 7) == "Услуга переработки давальческого сырья"
+assert sv.cell_value(1, 8) == "19.03" and sv.cell_type(1, 8) == xlrd.XL_CELL_TEXT
+assert sv.cell_value(sv.nrows - 1, 8) == "19.03", "Счет НДС на последней строке"
+assert sum(sv.cell_value(r, 1) for r in range(1, sv.nrows)) == 312, "сумма количеств на листе"
+print(f"Файл «Услуги»: {sv.nrows - 1} строк, 9 колонок, статья затрат и счет НДС на месте: OK")
 
 

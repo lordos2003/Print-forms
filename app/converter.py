@@ -356,8 +356,7 @@ class ReportInfo:
 class Service:
     """Строка услуг УПД (счета-фактуры)."""
 
-    name: str        # наименование услуги
-    unit: str        # условное обозначение единицы («шт»)
+    name: str        # наименование услуги — как в отчете о продукции
     qty: float | None       # количество
     price: float | None     # цена за единицу
     cost: float | None      # стоимость без налога
@@ -654,11 +653,11 @@ def write_materials_load(items, out_path):
 SERVICE_SHEET = "Услуги"
 SERVICE_COST_ITEM = "Услуга переработки давальческого сырья"
 SERVICE_HEADERS = (
-    "Наименование товара", "Условное обозначение", "Количество", "Цена за единицу",
-    "Стоимость товаров", "Налоговая ставка", "Сумма налога",
-    "Стоимость товаров с налогом", "Статья затрат", "Счет НДС",
+    "Наименование товара", "Количество", "Цена за единицу", "Стоимость товаров",
+    "Налоговая ставка", "Сумма налога", "Стоимость товаров с налогом",
+    "Статья затрат", "Счет НДС",
 )
-SERVICE_COL_WIDTHS = (15246, 5120, 2816, 3840, 4352, 4096, 3072, 6912, 9728, 2503)
+SERVICE_COL_WIDTHS = (15246, 2816, 3840, 4352, 4096, 3072, 6912, 9728, 2503)
 
 _UPD_MARKERS = ("универсальный передаточный документ", "счет-фактура", "счёт-фактура")
 
@@ -722,16 +721,36 @@ def _upd_num(value):
         return None
 
 
+# «Изготовление» + следующие за ним слова из строчных букв — служебное начало
+# услуги УПД («Изготовление фасадных кассет», «Изготовление фасадных отливов»).
+# Имя позиции начинается со слова с заглавной («Кассета», «Отлив») или с
+# «тN-тN» (есть цифры) — на них снятие префикса останавливается.
+_SERVICE_PREFIX_RE = re.compile(r"^Изготовление\s+(?:[а-яё]+\s+)*")
+
+
+def _clean_service_name(text):
+    """Имя услуги УПД -> имя позиции как в отчете о продукции: служебное начало
+    «Изготовление фасадных кассет …» снимается, остается «т1-т1 Кассета …» /
+    «Отлив, …». Нужно, чтобы номенклатура в 1С совпадала с файлом «Продукты»
+    (единица «шт» в 1С тоже подставляется по совпавшей номенклатуре)."""
+    if not isinstance(text, str):
+        return text
+    stripped = _SERVICE_PREFIX_RE.sub("", text).strip()
+    if not stripped or re.fullmatch(r"[а-яё]+", stripped):
+        return text  # кроме служебного начала позиции нет — имя не меняем
+    return stripped
+
+
 _UPD_PAGE_W = 841.9  # A4 альбомная (pt) — эталонная ширина страницы формы УПД
 
 # Границы колонок табличной части УПД (постановление № 1137) в pt при ширине
 # страницы 841.9; сняты с УПД № 685 от 23.11.2026. При другой ширине страницы
-# координаты масштабируются пропорционально. Код единицы («796») лежит в
-# незанятом интервале 164–210 и в разбор не попадает.
+# координаты масштабируются пропорционально. Код и условное обозначение единицы
+# («796», «шт») лежат в незанятых интервалах 164–210 и 210–262 и в разбор не
+# попадают: в 1С единица подставляется автоматически по номенклатуре.
 _UPD_COLS = (
     ("no", 70.0, 96.0),
     ("name", 96.0, 164.0),
-    ("unit", 210.0, 262.0),
     ("qty", 262.0, 345.0),
     ("price", 345.0, 412.0),
     ("cost", 412.0, 462.0),
@@ -805,7 +824,6 @@ def _upd_row_from_group(group, cols):
 
     return Service(
         name=_flat_ws(text("name")),
-        unit=_flat_ws(text("unit")),
         qty=num("qty"),
         price=num("price"),
         cost=num("cost"),
@@ -883,7 +901,6 @@ def _extract_upd_pdf(path):
 _UPD_BOOK_KEYS = (
     ("no", lambda t: t.startswith("№")),
     ("name", lambda t: t.startswith("наименование")),
-    ("unit", lambda t: "условное обозначение" in t),
     ("qty", lambda t: t.startswith("количество") and "материал" not in t),
     ("price", lambda t: t.startswith("цена")),
     ("cost", lambda t: "без налога" in t and "всего" in t),
@@ -930,7 +947,6 @@ def _extract_upd_book(path):
                 continue  # шапка, итоги («Всего к оплате»), служебные строки
             items.append(Service(
                 name=_flat_ws(cell(row, "name")),
-                unit=_flat_ws(cell(row, "unit")),
                 qty=_upd_num(cell(row, "qty")),
                 price=_upd_num(cell(row, "price")),
                 cost=_upd_num(cell(row, "cost")),
@@ -969,6 +985,8 @@ def extract_upd(path):
         title, items, totals = _extract_upd_book(path)
     if not items:
         raise ValueError("В файле не найдено строк услуг (УПД / счет-фактура)")
+    for s in items:  # имена — как в отчете о продукции, для совпадения в 1С
+        s.name = _clean_service_name(s.name)
     if totals and all(v is not None for v in totals):
         rows_cost = round(sum(s.cost or 0 for s in items), 2)
         rows_tax = round(sum(s.tax or 0 for s in items), 2)
@@ -999,10 +1017,11 @@ def is_services_path(path):
 def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
     """Плоский файл «Услуги» для загрузки в 1С из УПД (счета-фактуры).
 
-    Одна строка УПД — одна строка файла: Наименование товара | Условное
-    обозначение | Количество | Цена за единицу | Стоимость товаров |
-    Налоговая ставка | Сумма налога | Стоимость товаров с налогом |
-    Статья затрат (константа) | Счет НДС. Суммы — числами, счет — текстом.
+    Одна строка УПД — одна строка файла: Наименование товара | Количество |
+    Цена за единицу | Стоимость товаров | Налоговая ставка | Сумма налога |
+    Стоимость товаров с налогом | Статья затрат (константа) | Счет НДС.
+    Суммы — числами, счет — текстом. Единицу измерения не выгружаем: в 1С
+    «шт» подставляется автоматически по совпавшей номенклатуре.
     """
     book = xlwt.Workbook(encoding="utf-8")
     font = xlwt.Font()
@@ -1020,25 +1039,23 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
     for col, width in enumerate(SERVICE_COL_WIDTHS):
         sheet.col(col).width = width
     for col, header in enumerate(SERVICE_HEADERS):
-        sheet.write(0, col, header, text_style if col == 9 else plain)
+        sheet.write(0, col, header, text_style if col == 8 else plain)
     for r, s in enumerate(items, start=1):
         sheet.write(r, 0, s.name, plain)
-        if s.unit:
-            sheet.write(r, 1, s.unit, plain)
         if s.qty is not None:
-            sheet.write(r, 2, round(s.qty, 6), plain)  # число
+            sheet.write(r, 1, round(s.qty, 6), plain)  # число
         if s.price is not None:
-            sheet.write(r, 3, round(s.price, 6), plain)
+            sheet.write(r, 2, round(s.price, 6), plain)
         if s.cost is not None:
-            sheet.write(r, 4, round(s.cost, 6), plain)
+            sheet.write(r, 3, round(s.cost, 6), plain)
         if s.rate:
-            sheet.write(r, 5, s.rate, plain)
+            sheet.write(r, 4, s.rate, plain)
         if s.tax is not None:
-            sheet.write(r, 6, round(s.tax, 6), plain)
+            sheet.write(r, 5, round(s.tax, 6), plain)
         if s.total is not None:
-            sheet.write(r, 7, round(s.total, 6), plain)
-        sheet.write(r, 8, SERVICE_COST_ITEM, plain)
-        sheet.write(r, 9, vat_account, text_style)
+            sheet.write(r, 6, round(s.total, 6), plain)
+        sheet.write(r, 7, SERVICE_COST_ITEM, plain)
+        sheet.write(r, 8, vat_account, text_style)
 
     book.save(out_path)
 
