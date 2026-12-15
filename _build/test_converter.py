@@ -304,6 +304,10 @@ assert sv.cell_value(1, 5) == 139.93 and sv.cell_type(1, 5) == xlrd.XL_CELL_NUMB
 assert sv.cell_value(1, 6) == 776.0 and sv.cell_type(1, 6) == xlrd.XL_CELL_NUMBER
 assert sv.cell_value(1, 7) == "Услуга переработки давальческого сырья"
 assert sv.cell_value(1, 8) == "19.03" and sv.cell_type(1, 8) == xlrd.XL_CELL_TEXT
+# обе «справочные» колонки — текстовым форматом «@», как «Счет учета» в «Продуктах»
+fmt7 = sb.format_map[sb.xf_list[sv.cell_xf_index(1, 7)].format_key].format_str
+fmt8 = sb.format_map[sb.xf_list[sv.cell_xf_index(1, 8)].format_key].format_str
+assert fmt7 == "@" and fmt8 == "@", (fmt7, fmt8)
 assert sv.cell_value(sv.nrows - 1, 8) == "19.03", "Счет НДС на последней строке"
 assert sum(sv.cell_value(r, 1) for r in range(1, sv.nrows)) == 312, "сумма количеств на листе"
 print(f"Файл «Услуги»: {sv.nrows - 1} строк, 9 колонок, статья затрат и счет НДС на месте: OK")

@@ -1020,8 +1020,9 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
     Одна строка УПД — одна строка файла: Наименование товара | Количество |
     Цена за единицу | Стоимость товаров | Налоговая ставка | Сумма налога |
     Стоимость товаров с налогом | Статья затрат (константа) | Счет НДС.
-    Суммы — числами, счет — текстом. Единицу измерения не выгружаем: в 1С
-    «шт» подставляется автоматически по совпавшей номенклатуре.
+    Суммы — числами, статья затрат и счет — текстом (формат «@», как «Счет
+    учета» в файле «Продукты»). Единицу измерения не выгружаем: в 1С «шт»
+    подставляется автоматически по совпавшей номенклатуре.
     """
     book = xlwt.Workbook(encoding="utf-8")
     font = xlwt.Font()
@@ -1054,7 +1055,7 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
             sheet.write(r, 5, round(s.tax, 6), plain)
         if s.total is not None:
             sheet.write(r, 6, round(s.total, 6), plain)
-        sheet.write(r, 7, SERVICE_COST_ITEM, plain)
+        sheet.write(r, 7, SERVICE_COST_ITEM, text_style)  # статья затрат — текстом, как счет
         sheet.write(r, 8, vat_account, text_style)
 
     book.save(out_path)
