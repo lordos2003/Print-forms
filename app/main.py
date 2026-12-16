@@ -23,7 +23,7 @@ from converter import (
 )
 
 APP_NAME = "Печатная форма"
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"  # единая точка: .spec отсюда берет версию в имя exe
 EXTENSIONS = (".xls", ".xlsx", ".xlsm", ".pdf")
 
 # --- Темы ---------------------------------------------------------------------
@@ -44,11 +44,19 @@ LIGHT = {
 }
 
 
+def _with_alpha(hex_color: str, alpha: float) -> str:
+    """Цвет в rgba() с прозрачностью — для полупрозрачных надписей."""
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
 def build_qss(t: dict) -> str:
     return f"""
     QWidget {{ background: {t['bg']}; color: {t['text']}; font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: 14px; }}
     QLabel {{ background: transparent; }}
     QLabel#Title {{ font-size: 22px; font-weight: 600; }}
+    QLabel#Version {{ color: {_with_alpha(t['muted'], 0.6)}; font-size: 13px; }}
     QLabel#Subtitle {{ color: {t['muted']}; font-size: 13px; }}
     QLabel#CardTitle {{ font-size: 15px; font-weight: 600; }}
     QLabel#Hint {{ color: {t['muted']}; font-size: 12px; }}
@@ -251,11 +259,19 @@ class MainWindow(QMainWindow):
         # Заголовок
         header = QHBoxLayout()
         title_box = QVBoxLayout()
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
         title = QLabel(APP_NAME)
         title.setObjectName("Title")
+        version = QLabel(f"v{APP_VERSION}")
+        version.setObjectName("Version")
+        version.setToolTip(f"Версия приложения: {APP_VERSION}")
+        title_row.addWidget(title)
+        title_row.addWidget(version)
+        title_row.addStretch(1)
+        title_box.addLayout(title_row)
         subtitle = QLabel("Отчет о продукции и УПД → файлы для загрузки в 1С")
         subtitle.setObjectName("Subtitle")
-        title_box.addWidget(title)
         title_box.addWidget(subtitle)
         header.addLayout(title_box, 1)
         self.theme_btn = QToolButton()

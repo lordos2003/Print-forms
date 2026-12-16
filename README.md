@@ -21,7 +21,9 @@
 
 ## Как пользоваться
 
-1. Запустите `dist/Печатная форма.exe` (установка не требуется).
+1. Запустите `dist/Печатная форма v.1.4.exe` (установка не требуется; номер версии
+   в имени файла берется из `APP_VERSION` в `app/main.py` и продублирован в окне
+   приложения — полупрозрачной меткой у заголовка).
 2. Перетащите в окно один или несколько файлов отчетов или УПД (или нажмите на зону
    выбора). Поддерживаются `.xls`, `.xlsx`, `.xlsm` и `.pdf`.
 3. При необходимости измените **Счет учета** (по умолчанию `10.01` — колонка «Счет
@@ -99,7 +101,7 @@
 
 | Путь | Назначение |
 |---|---|
-| `dist/Печатная форма.exe` | Готовое приложение (один файл, Windows) |
+| `dist/Печатная форма v.1.4.exe` | Готовое приложение (один файл, Windows) |
 | `app/main.py` | Интерфейс (PySide6) |
 | `app/converter.py` | Логика: чтение отчета/УПД, извлечение, запись `.xls` |
 | `Книга1.xls` | Файл-образец печатной формы |
@@ -124,17 +126,19 @@
 
 ## Сборка exe из исходников
 
+Сборка — по `.spec`-файлу (все флаги уже в нем):
+
 ```bash
-python -m PyInstaller --noconfirm --clean --onefile --windowed \
-  --name "Печатная форма" --icon "_build/icon.ico" \
-  --paths app --add-data "app/assets;assets" \
-  --collect-all pypdfium2 --collect-all pypdfium2_raw \
-  --exclude-module numpy --exclude-module lxml --exclude-module ssl --exclude-module pandas \
-  --exclude-module pdfplumber --exclude-module pdfminer --exclude-module cryptography \
-  --exclude-module customtkinter --exclude-module tkinterdnd2 --exclude-module tkdnd \
-  --distpath dist --workpath _build/pyi_work app/main.py
+python -m PyInstaller --noconfirm --clean "Печатная форма.spec"
 ```
 
+Имя exe (`Печатная форма v.X.Y`) подставляется из `APP_VERSION` в `app/main.py`
+— при выпуске новой версии меняется только она.
+
+Параметры сборки в spec: onefile, окно без консоли, иконка `_build/icon.ico`,
+данные `app/assets`, `--collect-all pypdfium2`/`pypdfium2_raw`.
+
 Исключения важны: openpyxl при анализе тянет numpy и lxml (~35 МБ), которые в работе
-не используются. Требования: Python 3.10+, пакеты `PySide6`, `pypdfium2`, `xlrd`,
-`xlwt`, `openpyxl`, `pyinstaller`.
+не используются (`numpy`, `lxml`, `ssl`, `pandas`, `pdfplumber`, `pdfminer`,
+`cryptography`, `customtkinter`, `tkinterdnd2`, `tkdnd`). Требования: Python 3.10+,
+пакеты `PySide6`, `pypdfium2`, `xlrd`, `xlwt`, `openpyxl`, `pyinstaller`.

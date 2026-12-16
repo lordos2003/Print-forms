@@ -1,5 +1,6 @@
 # Артефакты сборки и кэш
 dist/
+build/
 _build/pyi_work/
 _build/shots/
 __pycache__/

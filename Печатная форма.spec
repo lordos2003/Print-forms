@@ -1,5 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
+import re
+
 from PyInstaller.utils.hooks import collect_all
+
+# Версия — единая точка в app/main.py (APP_VERSION); отсюда попадает в имя exe
+_m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', open('app/main.py', encoding='utf-8').read(), re.M)
+APP_VERSION = _m.group(1) if _m else '0.0'
 
 datas = [('app/assets', 'assets')]
 binaries = []
@@ -31,7 +37,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='Печатная форма',
+    name=f'Печатная форма v.{APP_VERSION}',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
