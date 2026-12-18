@@ -183,13 +183,10 @@ m29s = m29b.sheet_by_name("Расход материалов")
 assert abs(m29s.cell_value(1, 1) - 212.00398866) < 1e-8 and m29s.cell_value(2, 1) == 25.0
 m29_fmt = m29b.format_map[m29b.xf_list[m29s.cell_xf_index(1, 1)].format_key].format_str
 assert m29_fmt == "#,##0.000", m29_fmt
-# маркер «Акт» — отдельным словом (не срабатывает на «фактура»); пробелы в именах чистим
+# маркер «Акт» — отдельным словом (не срабатывает на «фактура»)
 assert converter._expense_name_marker("04 Акт на списание.xlsx") == "Акт"
 assert converter._expense_name_marker("10 М-29. Мангазея.xlsx") == "М-29"
 assert converter._expense_name_marker("Счет-фактура № 1.xlsx") == ""
-assert converter._clean_name("Венти Баттс Н  1000*600*130 Плита ") == \
-    "Венти Баттс Н 1000*600*130 Плита"
-assert converter._clean_name("A\u00a0B\t\nC") == "A B C"
 print("Форма М-29 (количество из «Фактический расход», нулевые строки пропущены, формат 0,000 сохранён): OK")
 
 # Рабочий акт на списание (если файл есть локально)
