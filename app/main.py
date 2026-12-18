@@ -18,12 +18,12 @@ from PySide6.QtWidgets import (
 )
 
 from converter import (
-    DEFAULT_ACCOUNT, DEFAULT_VAT_ACCOUNT, is_services_path, make_form,
-    materials_load_path_for, suggest_output_path
+    DEFAULT_ACCOUNT, DEFAULT_COUNTRY, DEFAULT_VAT_ACCOUNT, is_expense_path,
+    is_services_path, make_form, materials_load_path_for, suggest_output_path
 )
 
 APP_NAME = "Печатная форма"
-APP_VERSION = "1.4"  # единая точка: .spec отсюда берет версию в имя exe
+APP_VERSION = "1.5"  # единая точка: .spec отсюда берет версию в имя exe
 EXTENSIONS = (".xls", ".xlsx", ".xlsm", ".pdf")
 
 # --- Темы ---------------------------------------------------------------------
@@ -128,19 +128,21 @@ class Worker(QThread):
     file_failed = Signal(str, str)       # исходный файл, текст ошибки
     all_done = Signal(int, int)          # успешно, всего
 
-    def __init__(self, files, account, folder, vat_account=DEFAULT_VAT_ACCOUNT, parent=None):
+    def __init__(self, files, account, folder, vat_account=DEFAULT_VAT_ACCOUNT,
+                 country=DEFAULT_COUNTRY, parent=None):
         super().__init__(parent)
         self.files = files
         self.account = account
         self.folder = folder
         self.vat_account = vat_account
+        self.country = country
 
     def run(self):
         ok = 0
         for src in self.files:
             try:
                 out = suggest_output_path(src, self.folder)
-                _, total_qty = make_form(src, self.account, out, self.vat_account)
+                _, total_qty = make_form(src, self.account, out, self.vat_account, self.country)
                 self.file_done.emit(src, out, total_qty)
                 ok += 1
             except Exception as exc:  # показываем пользователю текст ошибки
@@ -167,7 +169,7 @@ class DropZone(QFrame):
         icon = QLabel("⇪")
         icon.setAlignment(Qt.AlignCenter)
         icon.setStyleSheet("background: transparent; font-size: 26px;")
-        self._text = QLabel("Перетащите файлы отчетов или УПД сюда")
+        self._text = QLabel("Перетащите файлы отчетов, УПД или актов сюда")
         self._text.setAlignment(Qt.AlignCenter)
         self._text.setStyleSheet("background: transparent; font-weight: 600; font-size: 14px;")
         self._hint = QLabel("или нажмите, чтобы выбрать  ·  .xls, .xlsx, .pdf")
@@ -183,7 +185,7 @@ class DropZone(QFrame):
             self._text.setText("Добавить еще файлы")
             self._hint.setText("можно перетащить или выбрать")
         else:
-            self._text.setText("Перетащите файлы отчетов или УПД сюда")
+            self._text.setText("Перетащите файлы отчетов, УПД или актов сюда")
             self._hint.setText("или нажмите, чтобы выбрать  ·  .xls, .xlsx, .pdf")
 
     def dragEnterEvent(self, event):
@@ -270,7 +272,7 @@ class MainWindow(QMainWindow):
         title_row.addWidget(version)
         title_row.addStretch(1)
         title_box.addLayout(title_row)
-        subtitle = QLabel("Отчет о продукции и УПД → файлы для загрузки в 1С")
+        subtitle = QLabel("Отчет о продукции, УПД и расход материалов → файлы для загрузки в 1С")
         subtitle.setObjectName("Subtitle")
         title_box.addWidget(subtitle)
         header.addLayout(title_box, 1)
@@ -293,7 +295,7 @@ class MainWindow(QMainWindow):
         files_lay = QVBoxLayout(card_files)
         files_lay.setContentsMargins(18, 16, 18, 16)
         files_lay.setSpacing(10)
-        lbl = QLabel("Файлы отчетов")
+        lbl = QLabel("Файлы документов")
         lbl.setObjectName("CardTitle")
         files_lay.addWidget(lbl)
 
@@ -327,8 +329,9 @@ class MainWindow(QMainWindow):
         acc_lbl = QLabel("Счет учета")
         acc_lbl.setObjectName("Hint")
         self.account_edit = QLineEdit(self.settings.value("account", DEFAULT_ACCOUNT))
-        self.account_edit.setFixedWidth(160)
-        self.account_edit.setToolTip("Значение колонки «Счет учета» в печатной форме")
+        self.account_edit.setFixedWidth(140)
+        self.account_edit.setToolTip(
+            "Значение колонки «Счет учета» в файлах «Продукты» и «Расход материалов»")
         acc_box.addWidget(acc_lbl)
         acc_box.addWidget(self.account_edit)
         grid.addLayout(acc_box)
@@ -337,11 +340,22 @@ class MainWindow(QMainWindow):
         vat_lbl = QLabel("Счет НДС")
         vat_lbl.setObjectName("Hint")
         self.vat_edit = QLineEdit(self.settings.value("vat_account", DEFAULT_VAT_ACCOUNT))
-        self.vat_edit.setFixedWidth(160)
+        self.vat_edit.setFixedWidth(140)
         self.vat_edit.setToolTip("Значение колонки «Счет НДС» в файле «Услуги» (загрузка из УПД)")
         vat_box.addWidget(vat_lbl)
         vat_box.addWidget(self.vat_edit)
         grid.addLayout(vat_box)
+
+        country_box = QVBoxLayout()
+        country_lbl = QLabel("Страна происхождения")
+        country_lbl.setObjectName("Hint")
+        self.country_edit = QLineEdit(self.settings.value("country", DEFAULT_COUNTRY))
+        self.country_edit.setFixedWidth(160)
+        self.country_edit.setToolTip(
+            "Значение колонки «Страна происхождения» в файле «Расход материалов»")
+        country_box.addWidget(country_lbl)
+        country_box.addWidget(self.country_edit)
+        grid.addLayout(country_box)
 
         dir_box = QVBoxLayout()
         dir_lbl = QLabel("Папка для сохранения")
@@ -432,8 +446,8 @@ class MainWindow(QMainWindow):
     def browse_files(self):
         start = self.settings.value("folder", "") or os.path.expanduser("~")
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Выберите файлы отчетов", start,
-            "Файлы отчетов (*.xls *.xlsx *.xlsm *.pdf);;Все файлы (*.*)",
+            self, "Выберите файлы документов", start,
+            "Документы (*.xls *.xlsx *.xlsm *.pdf);;Все файлы (*.*)",
         )
         if files:
             self.add_files(files)
@@ -490,6 +504,7 @@ class MainWindow(QMainWindow):
             return
         self.settings.setValue("account", self.account_edit.text().strip())
         self.settings.setValue("vat_account", self.vat_edit.text().strip())
+        self.settings.setValue("country", self.country_edit.text().strip())
         self.settings.setValue("folder", self.folder_edit.text().strip())
 
         self._clear_results()
@@ -500,7 +515,8 @@ class MainWindow(QMainWindow):
 
         account = self.account_edit.text().strip() or DEFAULT_ACCOUNT
         vat_account = self.vat_edit.text().strip() or DEFAULT_VAT_ACCOUNT
-        self.worker = Worker(list(self.files), account, folder, vat_account)
+        country = self.country_edit.text().strip() or DEFAULT_COUNTRY
+        self.worker = Worker(list(self.files), account, folder, vat_account, country)
         self.worker.file_done.connect(self._on_file_done)
         self.worker.file_failed.connect(self._show_error_row)
         self.worker.all_done.connect(self._on_all_done)
@@ -516,7 +532,7 @@ class MainWindow(QMainWindow):
         ok.setObjectName("OkText")
         ok.setFixedWidth(16)
         qty = int(total_qty) if float(total_qty) == int(total_qty) else total_qty
-        if is_services_path(out):  # УПД → единственный файл «Услуги …»
+        if is_services_path(out) or is_expense_path(out):  # УПД/акт → один файл
             text = QLabel(f"{os.path.basename(src)}  →  {os.path.basename(out)} · всего {qty} шт")
             text.setToolTip(out)
         else:

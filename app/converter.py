@@ -31,6 +31,8 @@ FONT_HEIGHT = 11  # pt
 
 DEFAULT_ACCOUNT = "10.01"
 DEFAULT_VAT_ACCOUNT = "19.03"  # «Счет НДС» в файле «Услуги» (УПД)
+DEFAULT_COUNTRY = "Россия"  # «Страна происхождения» в файле «Расход материалов»
+EXPENSE_PREFIX = "Расход материалов"
 
 # --- Чтение входного файла ----------------------------------------------------
 
@@ -353,6 +355,14 @@ class ReportInfo:
 
 
 @dataclass
+class ExpenseItem:
+    """Строка акта на списание материалов (расход материалов)."""
+
+    name: str
+    qty: float
+
+
+@dataclass
 class Service:
     """Строка услуг УПД (счета-фактуры)."""
 
@@ -428,6 +438,133 @@ def extract_report(path):
     return ReportInfo(title=title, items=items)
 
 
+# --- Акт на списание материалов («Расход материалов») --------------------------
+
+_EXPENSE_MARKERS = ("акт на списание",)
+
+
+def _is_expense_text(low):
+    """Текст похож на акт на списание материально-производственных запасов."""
+    if any(m in low for m in _EXPENSE_MARKERS):
+        return True
+    return "наименование материала" in low and "направление расхода" in low
+
+
+def _expense_header_colmap(sheet):
+    """Шапка таблицы акта: (номер строки шапки, кол №, кол наименования, кол количества).
+
+    Шапка ищется в верхней части листа: «Наименование материала» + «Количество»
+    (№ — по заголовку «№ п/п», иначе первая колонка). None, если шапки нет.
+    """
+    for r, row in enumerate(sheet[:100]):
+        headers = [_flat_ws(v).lower() if isinstance(v, str) else "" for v in row]
+        name_col = None
+        for i, h in enumerate(headers):
+            if ("наименование материала" in h
+                    or ("наименование" in h and "материал" in h)
+                    or h.startswith("номенклатура")):
+                name_col = i
+                break
+        qty_col = next((i for i, h in enumerate(headers) if h.startswith("количество")), None)
+        if name_col is None or qty_col is None:
+            continue
+        no_col = next(
+            (i for i, h in enumerate(headers) if h.startswith("№") or h == "п/п"), None)
+        return r, (no_col if no_col is not None else 0), name_col, qty_col
+    return None
+
+
+def extract_expense(path):
+    """Читает акт на списание материалов: строки Номенклатура + Количество.
+
+    Таблица акта (№ п/п | Наименование материала | … | Количество | …) может
+    начинаться не с первой строки листа; служебные строки (итоги, подписи)
+    отбрасываются, т.к. в колонке № у них не целое число.
+    """
+    with open(path, "rb") as f:
+        magic = f.read(4)
+    if magic[:4] == b"%PDF":
+        raise ValueError(
+            "Акт на списание в PDF пока не поддерживается — используйте файл .xls/.xlsx")
+    sheets, _ = _read_book(path)
+    if not sheets:
+        raise ValueError("В файле нет листов с данными")
+
+    title = ""
+    num_line = ""
+    items = []
+    for sheet in sheets:
+        for row in sheet:
+            for value in row:
+                if not isinstance(value, str):
+                    continue
+                text = _flat_ws(value)
+                low = text.lower()
+                if not title and any(m in low for m in _EXPENSE_MARKERS):
+                    title = text
+                if (not num_line and re.search(r"№\s*\d+", text)
+                        and re.search(r"[а-яё]+\.?\s+\d{4}", low)):
+                    num_line = text
+        layout = _expense_header_colmap(sheet)
+        if layout is None:
+            continue
+        hdr_row, col_no, col_name, col_qty = layout
+        for row in sheet[hdr_row + 1:]:
+            def cell(col):
+                return row[col] if col < len(row) else None
+
+            if _parse_int(cell(col_no)) is None:
+                continue  # итоговая/служебная строка или пустая строка
+            name = _clean_name(cell(col_name))
+            if not isinstance(name, str) or not name:
+                continue
+            qty = _parse_qty(cell(col_qty))
+            items.append(ExpenseItem(name=name, qty=0 if qty is None else qty))
+
+    if not items:
+        raise ValueError("В файле не найдено строк материалов (таблица акта на списание)")
+    full_title = " ".join(part for part in (title, num_line) if part)
+    return ReportInfo(title=full_title, items=items)
+
+
+_MONTH_TITLES = (
+    ("январ", "Январь"), ("феврал", "Февраль"), ("март", "Март"), ("апрел", "Апрель"),
+    ("май", "Май"), ("мая", "Май"), ("июн", "Июнь"), ("июл", "Июль"),
+    ("август", "Август"), ("сентябр", "Сентябрь"), ("октябр", "Октябрь"),
+    ("ноябр", "Ноябрь"), ("декабр", "Декабрь"),
+)
+
+
+def _expense_stamp(title):
+    """«АКТ … № 4. Ноябрь 2026г.» -> «№ 4 Ноябрь 2026» (день в акте не указан)."""
+    if not title:
+        return None
+    m_no = re.search(r"№\s*(\d+)", title)
+    if not m_no:
+        return None
+    m_my = re.search(r"([а-яё]+)\.?\s+(\d{4})", title.lower())
+    if m_my:
+        word, year = m_my.group(1), m_my.group(2)
+        for stem, month in _MONTH_TITLES:
+            if word.startswith(stem):
+                return f"№ {m_no.group(1)} {month} {year}"
+    return None
+
+
+def _expense_basename(title, src_name):
+    """Имя файла расхода материалов: «Расход материалов № 4 Ноябрь 2026»."""
+    stamp = _expense_stamp(title)
+    if stamp:
+        return f"{EXPENSE_PREFIX} {stamp}"
+    root, _ = os.path.splitext(os.path.basename(src_name))
+    return f"{EXPENSE_PREFIX} {root}"
+
+
+def is_expense_path(path):
+    """Файл «Расход материалов …» — единственный результат, без парных файлов."""
+    return os.path.basename(path).startswith(EXPENSE_PREFIX + " ")
+
+
 # --- Формирование печатной формы ----------------------------------------------
 
 
@@ -477,6 +614,8 @@ def suggest_output_path(src_path, folder=None):
     kind, info = _extract_any(src_path)
     if kind == "упд":
         base = _services_basename(info.title, src_path)
+    elif kind == "расход":
+        base = _expense_basename(info.title, src_path)
     else:
         base = _products_basename(info.title, src_path)
     folder = os.path.abspath(folder) if folder else os.path.dirname(os.path.abspath(src_path))
@@ -648,6 +787,44 @@ def write_materials_load(items, out_path):
     book.save(out_path)
 
 
+EXPENSE_SHEET = "Расход материалов"
+EXPENSE_HEADERS = ("Номенклатура", "Количество", "Счет учета", "Страна происхождения")
+EXPENSE_COL_WIDTHS = (15246, 2816, 2503, 5120)
+
+
+def write_expense_load(items, out_path, account=DEFAULT_ACCOUNT, country=DEFAULT_COUNTRY):
+    """Плоский файл «Расход материалов» для загрузки в 1С из акта на списание.
+
+    Одна строка акта — одна строка файла: Номенклатура | Количество | Счет
+    учета | Страна происхождения. Количество — числом, счет и страна —
+    текстовым форматом «@» (как «Счет учета» в файле «Продукты»).
+    """
+    book = xlwt.Workbook(encoding="utf-8")
+    font = xlwt.Font()
+    font.name = FONT_NAME
+    font.height = FONT_HEIGHT * 20
+
+    plain = xlwt.XFStyle()
+    plain.font = font
+
+    text_style = xlwt.XFStyle()
+    text_style.font = font
+    text_style.num_format_str = "@"  # счет и страна — текстом
+
+    sheet = book.add_sheet(EXPENSE_SHEET)
+    for col, width in enumerate(EXPENSE_COL_WIDTHS):
+        sheet.col(col).width = width
+    for col, header in enumerate(EXPENSE_HEADERS):
+        sheet.write(0, col, header, plain)
+    for r, item in enumerate(items, start=1):
+        sheet.write(r, 0, item.name, plain)
+        sheet.write(r, 1, round(item.qty, 6), plain)  # число
+        sheet.write(r, 2, account, text_style)
+        sheet.write(r, 3, country, text_style)
+
+    book.save(out_path)
+
+
 # --- УПД (счет-фактура): услуги -------------------------------------------------
 
 SERVICE_SHEET = "Услуги"
@@ -662,8 +839,9 @@ _UPD_MARKERS = ("универсальный передаточный докум�
 
 
 def detect_doc_kind(path):
-    """Тип входного документа: «упд» (УПД/счет-фактура — услуги) или «отчет»
-    (о продукции и материалах). По тексту первой страницы PDF или ячеек книги."""
+    """Тип входного документа: «упд» (УПД/счет-фактура — услуги), «расход»
+    (акт на списание материалов) или «отчет» (о продукции и материалах).
+    По тексту первой страницы PDF или ячеек книги."""
     with open(path, "rb") as f:
         magic = f.read(4)
     if magic[:4] == b"%PDF":
@@ -680,13 +858,18 @@ def detect_doc_kind(path):
         text = "\n".join(
             v for sheet in sheets for row in sheet for v in row if isinstance(v, str))
     low = _clean(text).lower()
+    if _is_expense_text(low):
+        return "расход"
     return "упд" if any(m in low for m in _UPD_MARKERS) else "отчет"
 
 
 def _extract_any(src_path):
-    """(тип, ReportInfo): «упд» — строки Service, «отчет» — строки Product."""
-    if detect_doc_kind(src_path) == "упд":
+    """(тип, ReportInfo): «упд» — Service, «расход» — ExpenseItem, «отчет» — Product."""
+    kind = detect_doc_kind(src_path)
+    if kind == "упд":
         return "упд", extract_upd(src_path)
+    if kind == "расход":
+        return "расход", extract_expense(src_path)
     return "отчет", extract_report(src_path)
 
 
@@ -1060,14 +1243,18 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
     book.save(out_path)
 
 
-def make_form(src_path, account, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
-    """Полный цикл: чтение отчета/УПД -> файлы для загрузки в 1С.
+def make_form(src_path, account, out_path, vat_account=DEFAULT_VAT_ACCOUNT,
+              country=DEFAULT_COUNTRY):
+    """Полный цикл: чтение документа -> файлы для загрузки в 1С.
 
     Отчет о продукции: два плоских файла — out_path «Продукты № N от
     ДД.ММ.ГГГГ.xls» (лист «Продукция», одна строка на кассету) и рядом
     «Материалы № N от ДД.ММ.ГГГГ.xls» (лист «Материалы», сводная за отчет).
     УПД / счет-фактура: один файл «Услуги № N от ДД.ММ.ГГГГ.xls» (лист
     «Услуги», по строке на услугу; vat_account — колонка «Счет НДС»).
+    Акт на списание материалов: один файл «Расход материалов … .xls» (лист
+    «Расход материалов»; account — «Счет учета», country — «Страна
+    происхождения»).
     Печатная форма (write_form) не формируется — по решению пользователя;
     функция сохранена на случай возврата.
     Возвращает (число позиций, суммарное количество).
@@ -1076,6 +1263,10 @@ def make_form(src_path, account, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
     if kind == "упд":
         write_services_load(info.items, out_path, vat_account or DEFAULT_VAT_ACCOUNT)
         return len(info.items), round(sum(s.qty or 0 for s in info.items), 6)
+    if kind == "расход":
+        write_expense_load(info.items, out_path, account or DEFAULT_ACCOUNT,
+                           country or DEFAULT_COUNTRY)
+        return len(info.items), round(sum(item.qty or 0 for item in info.items), 6)
 
     write_load_file(info.items, account or DEFAULT_ACCOUNT, out_path)
     mat_path = materials_load_path_for(out_path)

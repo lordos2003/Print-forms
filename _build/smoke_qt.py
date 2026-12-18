@@ -64,6 +64,8 @@ print("worker: OK ->", name, "+", mat_name)
 # 3b. УПД → файл «Услуги», счет НДС из поля интерфейса
 UPD = os.path.join(os.path.dirname(__file__), "..", "Печатная форма УПД №685 от 23.11.26.pdf")
 assert win.vat_edit.text() == "19.03", "поле «Счет НДС» по умолчанию"
+assert win.account_edit.text() == "10.01", "поле «Счет учета» по умолчанию"
+assert win.country_edit.text() == "Россия", "поле «Страна происхождения» по умолчанию"
 if os.path.exists(UPD):
     test_q2 = []
     worker2 = ui.Worker([UPD], "10.01", OUT_DIR, "21.01")
@@ -78,6 +80,25 @@ if os.path.exists(UPD):
     assert sv.cell_value(1, 7) == "21.01", sv.cell_value(1, 7)  # счет НДС из поля
     assert sv.cell_value(1, 6) == "Услуга переработки давальческого сырья"
     print("worker УПД: OK ->", os.path.basename(test_q2[0][0]))
+
+# 3c. Акт на списание → файл «Расход материалов», счет и страна из полей
+ACT = os.path.join(os.path.dirname(__file__), "..", "Расход материалов",
+                   "04 Акт на списание материально-производственных запасов. ПРЯД3. Ноябрь 2026.xlsx")
+if os.path.exists(ACT):
+    test_q3 = []
+    worker3 = ui.Worker([ACT], "10.08", OUT_DIR, "19.03", "Казахстан")
+    worker3.file_done.connect(lambda s, o, t: test_q3.append((o, t)))
+    worker3.run()
+    assert len(test_q3) == 1 and os.path.isfile(test_q3[0][0]), f"воркер расхода: {test_q3}"
+    assert os.path.basename(test_q3[0][0]).startswith("Расход материалов "), \
+        f"имя результата: {test_q3[0][0]}"
+    assert test_q3[0][1] == 393, f"total расхода: {test_q3[0][1]}"
+    import xlrd
+    import converter
+    es = xlrd.open_workbook(test_q3[0][0]).sheet_by_name("Расход материалов")
+    assert [es.cell_value(0, c) for c in range(4)] == list(converter.EXPENSE_HEADERS)
+    assert es.cell_value(1, 2) == "10.08" and es.cell_value(1, 3) == "Казахстан"
+    print("worker Расход материалов: OK ->", os.path.basename(test_q3[0][0]))
 
 # 4. Прогон через интерфейс
 win.folder_edit.setText(OUT_DIR)
