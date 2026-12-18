@@ -453,8 +453,10 @@ def _is_expense_text(low):
 def _expense_header_colmap(sheet):
     """Шапка таблицы акта: (номер строки шапки, кол №, кол наименования, кол количества).
 
-    Шапка ищется в верхней части листа: «Наименование материала» + «Количество»
-    (№ — по заголовку «№ п/п», иначе первая колонка). None, если шапки нет.
+    Количество берется из столбца «Списать» (именно эта величина списывается);
+    «Количество» — запасной вариант, если столбца «Списать» нет. Шапка ищется в
+    верхней части листа (№ — по заголовку «№ п/п», иначе первая колонка).
+    None, если шапки нет.
     """
     for r, row in enumerate(sheet[:100]):
         headers = [_flat_ws(v).lower() if isinstance(v, str) else "" for v in row]
@@ -465,7 +467,9 @@ def _expense_header_colmap(sheet):
                     or h.startswith("номенклатура")):
                 name_col = i
                 break
-        qty_col = next((i for i, h in enumerate(headers) if h.startswith("количество")), None)
+        qty_col = next((i for i, h in enumerate(headers) if h.startswith("списать")), None)
+        if qty_col is None:
+            qty_col = next((i for i, h in enumerate(headers) if h.startswith("количество")), None)
         if name_col is None or qty_col is None:
             continue
         no_col = next(
@@ -477,7 +481,8 @@ def _expense_header_colmap(sheet):
 def extract_expense(path):
     """Читает акт на списание материалов: строки Номенклатура + Количество.
 
-    Таблица акта (№ п/п | Наименование материала | … | Количество | …) может
+    Количество — из столбца «Списать» акта (запасной — «Количество»).
+    Таблица акта (№ п/п | Наименование материала | … | Списать | …) может
     начинаться не с первой строки листа; служебные строки (итоги, подписи)
     отбрасываются, т.к. в колонке № у них не целое число.
     """
