@@ -151,10 +151,13 @@ ws_m29.append([None, 1, "Анкер фасадный EJOT SDP-KB-10Sx100 D", "ш
                212.00398866000006, 999, 93])
 ws_m29.append([None, 2, "Прокладка паронитовая ПОН-Б 138х40мм", "шт.", 18305,
                None, None, 0, 50, 0, 25, 25, 30, 20])
+ws_m29.append([None, 3, "Анкер фасадный EJOT SDP-KB-10Sx120 D", "шт.", 13262,
+               None, None, 0, 0, 0, 0, 0, 0, 0])
 ws_m29.append([None, None, "Председатель комиссии:", None, None, None, None, None,
                None, None, None, None, None, None])
 ws_m29.cell(row=4, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
 ws_m29.cell(row=5, column=12).number_format = "#,##0.00"
+ws_m29.cell(row=6, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
 XLSX_M29 = os.path.join("_build", "test_m29.xlsx")
 wb_m29.save(XLSX_M29)
 
@@ -165,7 +168,7 @@ m29 = converter.extract_expense(XLSX_M29)
 assert [i.name for i in m29.items] == [
     "Анкер фасадный EJOT SDP-KB-10Sx100 D",
     "Прокладка паронитовая ПОН-Б 138х40мм",
-]
+]  # строка с «Фактический расход» = 0 пропущена
 assert abs(m29.items[0].qty - 212.00398866) < 1e-8 and m29.items[0].decimals == 3
 assert m29.items[1].qty == 25.0 and m29.items[1].decimals == 2
 assert f"{m29.items[0].qty:,.3f}" == "212.004"
@@ -180,7 +183,7 @@ m29s = m29b.sheet_by_name("Расход материалов")
 assert abs(m29s.cell_value(1, 1) - 212.00398866) < 1e-8 and m29s.cell_value(2, 1) == 25.0
 m29_fmt = m29b.format_map[m29b.xf_list[m29s.cell_xf_index(1, 1)].format_key].format_str
 assert m29_fmt == "#,##0.000", m29_fmt
-print("Форма М-29 (количество из «Фактический расход», формат 0,000 сохранён): OK")
+print("Форма М-29 (количество из «Фактический расход», нулевые строки пропущены, формат 0,000 сохранён): OK")
 
 # Рабочий акт на списание (если файл есть локально)
 ACT = os.path.join(
