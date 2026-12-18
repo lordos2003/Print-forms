@@ -91,7 +91,10 @@ ws_act.append([1, "Сверло по металлу HSS-G 4,2*14/55, 10 шт",
                None, "шт", 2, 100.0, 3, 150.0, 0, 0, "Расходный материал для инструмента"])
 ws_act.append([2, "Перчатки рабочие нитриловые",
                None, "шт", 10, 50.0, 8, 40.0, 0, 0, "Индивидуальные средства защиты"])
-ws_act.append([None, None, None, None, None, 150.0, None, 190.0, None, 0, None])
+# строка без порядкового номера, но со списываемым количеством — тоже берётся
+ws_act.append([None, "Шайба квадратная кладочная (ШК-К)",
+               None, "шт", 4, 20.0, 4, 20.0, 0, 0, "Крепление лесов"])
+ws_act.append([None, None, None, None, None, 150.0, None, 210.0, None, 0, None])
 ws_act.append([None, "Всего по настоящему акту списано материалов на общую сумму: 190,00"])
 XLSX_ACT = os.path.join("_build", "test Акт материалов.xlsx")
 wb_act.save(XLSX_ACT)
@@ -99,10 +102,12 @@ wb_act.save(XLSX_ACT)
 assert converter.detect_doc_kind(XLSX_ACT) == "расход"
 ex = converter.extract_expense(XLSX_ACT)
 assert ex.title.startswith("АКТ на списание") and "№ 12" in ex.title, ex.title
-# количество — из столбца «Списать» (3 и 8), а не из «Количество» (2 и 10)
+# количество — из столбца «Списать» (3 и 8), а не из «Количество» (2 и 10);
+# строка без № (4 шт.) не теряется
 assert [(i.name, i.qty) for i in ex.items] == [
     ("Сверло по металлу HSS-G 4,2*14/55, 10 шт", 3),
     ("Перчатки рабочие нитриловые", 8),
+    ("Шайба квадратная кладочная (ШК-К)", 4),
 ], ex.items
 exp_suggest = converter.suggest_output_path(XLSX_ACT, "_build")
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(exp_suggest)) == \
@@ -111,11 +116,11 @@ assert converter.is_expense_path(exp_suggest)
 EXP_OUT = os.path.join("_build", "test_expense_out.xls")
 rows_n, total = converter.make_form(XLSX_ACT, "10.01", EXP_OUT, "19.03",
                                    "Беларусь", "10.08")
-assert (rows_n, total) == (2, 11), (rows_n, total)
+assert (rows_n, total) == (3, 15), (rows_n, total)
 eb = xlrd.open_workbook(EXP_OUT, formatting_info=True)
 assert eb.sheet_names() == ["Расход материалов"], eb.sheet_names()
 es = eb.sheet_by_name("Расход материалов")
-assert es.ncols == 4 and es.nrows == 3
+assert es.ncols == 4 and es.nrows == 4
 assert [es.cell_value(0, c) for c in range(4)] == list(converter.EXPENSE_HEADERS)
 assert es.cell_value(1, 0) == ex.items[0].name
 assert es.cell_value(1, 1) == 3.0 and es.cell_type(1, 1) == xlrd.XL_CELL_NUMBER
@@ -123,6 +128,8 @@ assert es.cell_value(1, 2) == "10.08" and es.cell_type(1, 2) == xlrd.XL_CELL_TEX
 assert es.cell_value(1, 3) == "Беларусь" and es.cell_type(1, 3) == xlrd.XL_CELL_TEXT
 assert es.cell_value(2, 1) == 8.0
 assert es.cell_value(2, 2) == "10.08" and es.cell_value(2, 3) == "Беларусь"
+assert es.cell_value(3, 0) == "Шайба квадратная кладочная (ШК-К)"
+assert es.cell_value(3, 1) == 4.0 and es.cell_value(3, 2) == "10.08"
 fmt2 = eb.format_map[eb.xf_list[es.cell_xf_index(1, 2)].format_key].format_str
 fmt3 = eb.format_map[eb.xf_list[es.cell_xf_index(1, 3)].format_key].format_str
 assert fmt2 == "@" and fmt3 == "@", (fmt2, fmt3)
