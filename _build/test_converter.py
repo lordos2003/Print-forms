@@ -132,6 +132,44 @@ ed = xlrd.open_workbook(EXP_DEF).sheet_by_name("Расход материало�
 assert ed.cell_value(1, 2) == "10.01" and ed.cell_value(1, 3) == "Россия"
 print("Расход материалов из xlsx (4 колонки, счет/страна настраиваются): OK")
 
+# --- Форма М-29 (отчет о переработке материалов): количество из «Фактический расход» ---
+wb_m29 = openpyxl.Workbook()
+ws_m29 = wb_m29.active
+ws_m29.title = "СП"
+ws_m29.append([None, "Отчет № 77 Ноябрь 2026г.\nо переработке материалов и комплектующих"])
+ws_m29.append([])
+ws_m29.append([
+    None, "№ п/п", "Наименование материалов", "Ед. изм.", "Общий объём",
+    "Наименование вида работ", "Количество выполненных работ",
+    "Списано за прошлые отчетные периоды", "Остаток на начало отчётного периода",
+    "Приход за отчётный период", "Расход на выполненный объём",
+    "Фактический расход ", "Списать на себестоимость",
+    "Переходящий остаток на начало следующего отчетного периода",
+])
+ws_m29.append([None, 1, "Анкер фасадный EJOT SDP-KB-10Sx100 D", "шт.", 23149,
+               "Монтаж кронштейнов", 100, 0, 100, 0, 5, 5, 7, 93])
+ws_m29.append([None, 2, "Прокладка паронитовая ПОН-Б 138х40мм", "шт.", 18305,
+               None, None, 0, 50, 0, 25, 25, 30, 20])
+ws_m29.append([None, None, "Председатель комиссии:", None, None, None, None, None,
+               None, None, None, None, None, None])
+XLSX_M29 = os.path.join("_build", "test_m29.xlsx")
+wb_m29.save(XLSX_M29)
+
+assert converter.detect_doc_kind(XLSX_M29) == "расход"
+m29 = converter.extract_expense(XLSX_M29)
+assert [(i.name, i.qty) for i in m29.items] == [
+    ("Анкер фасадный EJOT SDP-KB-10Sx100 D", 5),
+    ("Прокладка паронитовая ПОН-Б 138х40мм", 25),
+], m29.items
+m29_suggest = converter.suggest_output_path(XLSX_M29, "_build")
+assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(m29_suggest)) == \
+    "Расход материалов № 77 Ноябрь 2026.xls", m29_suggest
+M29_OUT = os.path.join("_build", "test_m29_out.xls")
+assert converter.make_form(XLSX_M29, "10.01", M29_OUT) == (2, 30)
+m29s = xlrd.open_workbook(M29_OUT).sheet_by_name("Расход материалов")
+assert [m29s.cell_value(r, 1) for r in (1, 2)] == [5.0, 25.0]
+print("Форма М-29 (количество из «Фактический расход», не из «Списать на себестоимость»): OK")
+
 # Рабочий акт на списание (если файл есть локально)
 ACT = os.path.join(
     "Расход материалов",
