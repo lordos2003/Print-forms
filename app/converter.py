@@ -356,10 +356,11 @@ class ReportInfo:
 
 @dataclass
 class ExpenseItem:
-    """Строка акта на списание материалов (расход материалов)."""
+    """Строка документа расхода материалов."""
 
     name: str
     qty: float
+    decimals: int | None = None  # знаков после запятой по формату исходной ячейки
 
 
 @dataclass
@@ -484,27 +485,118 @@ def _expense_header_colmap(sheet):
     return None
 
 
+def _format_decimals(fmt):
+    """Число знаков после запятой, которое показывает формат ячейки Excel.
+
+    '#,##0.000_ ;[Red]\\-#,##0.000\\ ' -> 3; '#,##0.00' -> 2; '0' -> 0;
+    'General' / пусто -> None (значение не округляем)."""
+    if not fmt:
+        return None
+    text = str(fmt).strip()
+    if not text or text.lower() == "general":
+        return None
+    text = text.split(";")[0]  # секция положительных чисел
+    text = re.sub(r'"[^"]*"', "", text)      # текстовые вставки
+    text = re.sub(r"\\.", "", text)           # экранированные символы
+    text = re.sub(r"\[[^\]]*\]", "", text)    # [Red], условия, [ч]
+    m = re.search(r"\.([0#?]+)", text)
+    if m:
+        return len(m.group(1))
+    return 0 if re.search(r"[0#?]", text) else None
+
+
+def _read_book_with_formats(path):
+    """Читает книгу для расхода материалов: (sheets, formats).
+
+    formats[i][r][c] — строка числового формата ячейки (или None) —
+    нужна, чтобы округлить количество ровно до показанных в документе
+    знаков после запятой (в ячейке может лежать 212.00398866 при формате
+    «0,000», который Excel показывает как 212,004).
+    """
+    with open(path, "rb") as f:
+        magic = f.read(4)
+    if magic[:2] == b"PK":  # xlsx
+        import io
+
+        import openpyxl
+
+        with open(path, "rb") as f:
+            data = io.BytesIO(f.read())
+        wb = openpyxl.load_workbook(data, data_only=True)
+        sheets, formats = [], []
+        for ws in wb.worksheets:
+            rows, fmts = [], []
+            for row in ws.iter_rows():
+                vals, frow = [], []
+                for cell in row:
+                    vals.append(cell.value)
+                    is_num = (isinstance(cell.value, (int, float))
+                              and not isinstance(cell.value, bool))
+                    frow.append(cell.number_format if is_num else None)
+                rows.append(vals)
+                fmts.append(frow)
+            sheets.append(rows)
+            formats.append(fmts)
+        wb.close()
+        return sheets, formats
+
+    book = xlrd.open_workbook(path, formatting_info=True)
+    sheets, formats = [], []
+    for sh in book.sheets():
+        rows, fmts = [], []
+        for r in range(sh.nrows):
+            row, frow = [], []
+            for c in range(sh.ncols):
+                cell = sh.cell(r, c)
+                if cell.ctype == xlrd.XL_CELL_DATE:
+                    value = cell.value
+                elif cell.ctype == xlrd.XL_CELL_NUMBER:
+                    value = cell.value
+                elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
+                    value = bool(cell.value)
+                elif cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+                    value = None
+                else:
+                    value = cell.value
+                fmt = None
+                if cell.ctype == xlrd.XL_CELL_NUMBER:
+                    try:
+                        xf = book.xf_list[sh.cell_xf_index(r, c)]
+                        fmt = book.format_map[xf.format_key].format_str
+                    except (IndexError, KeyError):
+                        fmt = None
+                row.append(value)
+                frow.append(fmt)
+            rows.append(row)
+            fmts.append(frow)
+        sheets.append(rows)
+        formats.append(fmts)
+    return sheets, formats
+
+
 def extract_expense(path):
     """Читает документ расхода материалов: строки Номенклатура + Количество.
 
     Количество — из столбца «Фактический расход» (форма М-29) или «Списать»
-    (акт на списание); «Количество» — запасной вариант. Таблица может
-    начинаться не с первой строки листа; служебные строки (итоги, подписи)
-    отбрасываются, т.к. в колонке № у них не целое число.
+    (акт на списание); «Количество» — запасной вариант. Значение берётся как
+    есть, а число знаков после запятой (формат ячейки) сохраняется — в выходном
+    файле оно выглядит так же, как в документе (212.00398866 с форматом 0,000 →
+    212,004). Таблица может начинаться не с первой строки листа; служебные
+    строки (итоги, подписи) отбрасываются, т.к. в колонке № у них не целое число.
     """
     with open(path, "rb") as f:
         magic = f.read(4)
     if magic[:4] == b"%PDF":
         raise ValueError(
             "Акт на списание в PDF пока не поддерживается — используйте файл .xls/.xlsx")
-    sheets, _ = _read_book(path)
+    sheets, formats = _read_book_with_formats(path)
     if not sheets:
         raise ValueError("В файле нет листов с данными")
 
     title = ""
     num_line = ""
     items = []
-    for sheet in sheets:
+    for si, sheet in enumerate(sheets):
         for row in sheet:
             for value in row:
                 if not isinstance(value, str):
@@ -520,7 +612,8 @@ def extract_expense(path):
         if layout is None:
             continue
         hdr_row, col_no, col_name, col_qty = layout
-        for row in sheet[hdr_row + 1:]:
+        for r in range(hdr_row + 1, len(sheet)):
+            row = sheet[r]
             def cell(col):
                 return row[col] if col < len(row) else None
 
@@ -530,7 +623,12 @@ def extract_expense(path):
             if not isinstance(name, str) or not name:
                 continue
             qty = _parse_qty(cell(col_qty))
-            items.append(ExpenseItem(name=name, qty=0 if qty is None else qty))
+            fmt = None
+            if col_qty < len(formats[si][r]):
+                fmt = formats[si][r][col_qty]
+            decimals = _format_decimals(fmt)
+            items.append(ExpenseItem(
+                name=name, qty=0 if qty is None else qty, decimals=decimals))
 
     if not items:
         raise ValueError("В файле не найдено строк материалов (таблица акта на списание)")
@@ -827,9 +925,22 @@ def write_expense_load(items, out_path, account=DEFAULT_ACCOUNT, country=DEFAULT
         sheet.col(col).width = width
     for col, header in enumerate(EXPENSE_HEADERS):
         sheet.write(0, col, header, plain)
+    qty_styles = {}
+
+    def qty_style(decimals):
+        # тот же вид числа, что в исходном документе (3 знака — «212,004»)
+        if decimals is None:
+            return plain
+        if decimals not in qty_styles:
+            style = xlwt.XFStyle()
+            style.font = font
+            style.num_format_str = "0" if decimals <= 0 else "#,##0." + "0" * decimals
+            qty_styles[decimals] = style
+        return qty_styles[decimals]
+
     for r, item in enumerate(items, start=1):
         sheet.write(r, 0, item.name, plain)
-        sheet.write(r, 1, round(item.qty, 6), plain)  # число
+        sheet.write(r, 1, item.qty, qty_style(item.decimals))  # число
         sheet.write(r, 2, account, text_style)
         sheet.write(r, 3, country, text_style)
 

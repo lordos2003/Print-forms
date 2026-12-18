@@ -147,28 +147,40 @@ ws_m29.append([
     "Переходящий остаток на начало следующего отчетного периода",
 ])
 ws_m29.append([None, 1, "Анкер фасадный EJOT SDP-KB-10Sx100 D", "шт.", 23149,
-               "Монтаж кронштейнов", 100, 0, 100, 0, 5, 5, 7, 93])
+               "Монтаж кронштейнов", 100, 0, 100, 0, 212.00398866000006,
+               212.00398866000006, 999, 93])
 ws_m29.append([None, 2, "Прокладка паронитовая ПОН-Б 138х40мм", "шт.", 18305,
                None, None, 0, 50, 0, 25, 25, 30, 20])
 ws_m29.append([None, None, "Председатель комиссии:", None, None, None, None, None,
                None, None, None, None, None, None])
+ws_m29.cell(row=4, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
+ws_m29.cell(row=5, column=12).number_format = "#,##0.00"
 XLSX_M29 = os.path.join("_build", "test_m29.xlsx")
 wb_m29.save(XLSX_M29)
 
 assert converter.detect_doc_kind(XLSX_M29) == "расход"
 m29 = converter.extract_expense(XLSX_M29)
-assert [(i.name, i.qty) for i in m29.items] == [
-    ("Анкер фасадный EJOT SDP-KB-10Sx100 D", 5),
-    ("Прокладка паронитовая ПОН-Б 138х40мм", 25),
-], m29.items
+# значение берётся как в документе (без подгона), формат ячейки — 3 знака,
+# поэтому Excel и в исходном, и в выходном файле покажет 212,004
+assert [i.name for i in m29.items] == [
+    "Анкер фасадный EJOT SDP-KB-10Sx100 D",
+    "Прокладка паронитовая ПОН-Б 138х40мм",
+]
+assert abs(m29.items[0].qty - 212.00398866) < 1e-8 and m29.items[0].decimals == 3
+assert m29.items[1].qty == 25.0 and m29.items[1].decimals == 2
+assert f"{m29.items[0].qty:,.3f}" == "212.004"
 m29_suggest = converter.suggest_output_path(XLSX_M29, "_build")
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(m29_suggest)) == \
     "Расход материалов № 77 Ноябрь 2026.xls", m29_suggest
 M29_OUT = os.path.join("_build", "test_m29_out.xls")
-assert converter.make_form(XLSX_M29, "10.01", M29_OUT) == (2, 30)
-m29s = xlrd.open_workbook(M29_OUT).sheet_by_name("Расход материалов")
-assert [m29s.cell_value(r, 1) for r in (1, 2)] == [5.0, 25.0]
-print("Форма М-29 (количество из «Фактический расход», не из «Списать на себестоимость»): OK")
+rows_n, total = converter.make_form(XLSX_M29, "10.01", M29_OUT)
+assert rows_n == 2 and abs(total - 237.003989) < 1e-8, (rows_n, total)
+m29b = xlrd.open_workbook(M29_OUT, formatting_info=True)
+m29s = m29b.sheet_by_name("Расход материалов")
+assert abs(m29s.cell_value(1, 1) - 212.00398866) < 1e-8 and m29s.cell_value(2, 1) == 25.0
+m29_fmt = m29b.format_map[m29b.xf_list[m29s.cell_xf_index(1, 1)].format_key].format_str
+assert m29_fmt == "#,##0.000", m29_fmt
+print("Форма М-29 (количество из «Фактический расход», формат 0,000 сохранён): OK")
 
 # Рабочий акт на списание (если файл есть локально)
 ACT = os.path.join(
