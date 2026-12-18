@@ -48,12 +48,14 @@ _LEADING_DASH_RE = re.compile(r"^[\s\-–——‒―]+")
 
 
 def _clean_name(text):
-    """Название продукции/материала: обрезка краёв + ведущие тире («- Отлив...»
-    -> «Отлив...»). Встречается в некоторых отчетах Диадока. Внутренние тире
-    («т4-т4 Кассета...») не трогаем."""
+    """Название продукции/материала: обрезка краёв, ведущие тире («- Отлив...»
+    -> «Отлив...»), сведение серий пробелов (двойные, неразрывные, переводы строк)
+    к одному пробелу — иначе 1С не находит номенклатуру по точному имени.
+    Внутренние тире («т4-т4 Кассета...») не трогаем."""
     text = _clean(text)
     if isinstance(text, str):
         text = _LEADING_DASH_RE.sub("", text)
+        text = re.sub(r"\s+", " ", text).strip()
     return text
 
 
@@ -662,13 +664,30 @@ def _expense_stamp(title):
     return None
 
 
+def _expense_name_marker(src_name):
+    """Тип документа из имени исходного файла: «Акт» / «М-29» (если слово есть)."""
+    stem = os.path.splitext(os.path.basename(src_name))[0]
+    low = stem.lower()
+    markers = []
+    if "м-29" in low:
+        markers.append("М-29")
+    if re.search(r"(?<![а-яёa-z])акт(?![а-яёa-z])", low):
+        markers.append("Акт")
+    return " ".join(markers)
+
+
 def _expense_basename(title, src_name):
-    """Имя файла расхода материалов: «Расход материалов № 4 Ноябрь 2026»."""
+    """Имя файла расхода материалов: «Расход материалов Акт № 4 Ноябрь 2026»,
+    «Расход материалов М-29 № 10 Ноябрь 2026» (тип — из имени исходного файла)."""
+    prefix = EXPENSE_PREFIX
+    marker = _expense_name_marker(src_name)
+    if marker:
+        prefix = f"{EXPENSE_PREFIX} {marker}"
     stamp = _expense_stamp(title)
     if stamp:
-        return f"{EXPENSE_PREFIX} {stamp}"
+        return f"{prefix} {stamp}"
     root, _ = os.path.splitext(os.path.basename(src_name))
-    return f"{EXPENSE_PREFIX} {root}"
+    return f"{prefix} {root}"
 
 
 def is_expense_path(path):

@@ -93,7 +93,7 @@ ws_act.append([2, "Перчатки рабочие нитриловые",
                None, "шт", 10, 50.0, 8, 40.0, 0, 0, "Индивидуальные средства защиты"])
 ws_act.append([None, None, None, None, None, 150.0, None, 190.0, None, 0, None])
 ws_act.append([None, "Всего по настоящему акту списано материалов на общую сумму: 190,00"])
-XLSX_ACT = os.path.join("_build", "test_expense.xlsx")
+XLSX_ACT = os.path.join("_build", "test Акт материалов.xlsx")
 wb_act.save(XLSX_ACT)
 
 assert converter.detect_doc_kind(XLSX_ACT) == "расход"
@@ -106,7 +106,7 @@ assert [(i.name, i.qty) for i in ex.items] == [
 ], ex.items
 exp_suggest = converter.suggest_output_path(XLSX_ACT, "_build")
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(exp_suggest)) == \
-    "Расход материалов № 12 Ноябрь 2026.xls", exp_suggest
+    "Расход материалов Акт № 12 Ноябрь 2026.xls", exp_suggest
 assert converter.is_expense_path(exp_suggest)
 EXP_OUT = os.path.join("_build", "test_expense_out.xls")
 rows_n, total = converter.make_form(XLSX_ACT, "10.08", EXP_OUT, "19.03", "Беларусь")
@@ -158,7 +158,7 @@ ws_m29.append([None, None, "Председатель комиссии:", None, N
 ws_m29.cell(row=4, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
 ws_m29.cell(row=5, column=12).number_format = "#,##0.00"
 ws_m29.cell(row=6, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
-XLSX_M29 = os.path.join("_build", "test_m29.xlsx")
+XLSX_M29 = os.path.join("_build", "test М-29.xlsx")
 wb_m29.save(XLSX_M29)
 
 assert converter.detect_doc_kind(XLSX_M29) == "расход"
@@ -174,7 +174,7 @@ assert m29.items[1].qty == 25.0 and m29.items[1].decimals == 2
 assert f"{m29.items[0].qty:,.3f}" == "212.004"
 m29_suggest = converter.suggest_output_path(XLSX_M29, "_build")
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(m29_suggest)) == \
-    "Расход материалов № 77 Ноябрь 2026.xls", m29_suggest
+    "Расход материалов М-29 № 77 Ноябрь 2026.xls", m29_suggest
 M29_OUT = os.path.join("_build", "test_m29_out.xls")
 rows_n, total = converter.make_form(XLSX_M29, "10.01", M29_OUT)
 assert rows_n == 2 and abs(total - 237.003989) < 1e-8, (rows_n, total)
@@ -183,6 +183,13 @@ m29s = m29b.sheet_by_name("Расход материалов")
 assert abs(m29s.cell_value(1, 1) - 212.00398866) < 1e-8 and m29s.cell_value(2, 1) == 25.0
 m29_fmt = m29b.format_map[m29b.xf_list[m29s.cell_xf_index(1, 1)].format_key].format_str
 assert m29_fmt == "#,##0.000", m29_fmt
+# маркер «Акт» — отдельным словом (не срабатывает на «фактура»); пробелы в именах чистим
+assert converter._expense_name_marker("04 Акт на списание.xlsx") == "Акт"
+assert converter._expense_name_marker("10 М-29. Мангазея.xlsx") == "М-29"
+assert converter._expense_name_marker("Счет-фактура № 1.xlsx") == ""
+assert converter._clean_name("Венти Баттс Н  1000*600*130 Плита ") == \
+    "Венти Баттс Н 1000*600*130 Плита"
+assert converter._clean_name("A\u00a0B\t\nC") == "A B C"
 print("Форма М-29 (количество из «Фактический расход», нулевые строки пропущены, формат 0,000 сохранён): OK")
 
 # Рабочий акт на списание (если файл есть локально)
@@ -196,6 +203,8 @@ if os.path.exists(ACT):
     assert sum(i.qty for i in ax.items) == 393, sum(i.qty for i in ax.items)
     assert ax.items[0].name.startswith("D.BOR Сверло")
     assert converter._expense_stamp(ax.title) == "№ 4 Ноябрь 2026", ax.title
+    assert converter._expense_basename(ax.title, ACT) == \
+        "Расход материалов Акт № 4 Ноябрь 2026"
     print("Акт на списание (ПРЯД3, ноябрь 2026): 19 строк, 393 шт: OK")
 
 # --- Рабочие документы не публикуются: без фикстур тесты аккуратно пропускаем -----
