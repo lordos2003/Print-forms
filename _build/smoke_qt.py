@@ -94,7 +94,8 @@ if os.path.exists(ACT):
     worker3.file_done.connect(lambda s, o, t: test_q3.append((o, t)))
     worker3.run()
     assert len(test_q3) == 1 and os.path.isfile(test_q3[0][0]), f"воркер расхода: {test_q3}"
-    assert os.path.basename(test_q3[0][0]).startswith("Расход материалов "), \
+    assert os.path.basename(test_q3[0][0]).startswith(
+        "04 Акт на списание ПРЯД3. Ноябрь 2026"), \
         f"имя результата: {test_q3[0][0]}"
     assert test_q3[0][1] == 393, f"total расхода: {test_q3[0][1]}"
     import xlrd

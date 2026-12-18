@@ -19,8 +19,7 @@ from PySide6.QtWidgets import (
 
 from converter import (
     DEFAULT_ACCOUNT, DEFAULT_COUNTRY, DEFAULT_EXPENSE_ACCOUNT, DEFAULT_VAT_ACCOUNT,
-    is_expense_path, is_services_path, make_form, materials_load_path_for,
-    suggest_output_path
+    is_products_path, make_form, materials_load_path_for, suggest_output_path
 )
 
 APP_NAME = "Печатная форма"
@@ -561,7 +560,7 @@ class MainWindow(QMainWindow):
         ok.setObjectName("OkText")
         ok.setFixedWidth(16)
         qty = int(total_qty) if float(total_qty) == int(total_qty) else total_qty
-        if is_services_path(out) or is_expense_path(out):  # УПД/акт → один файл
+        if not is_products_path(out):  # УПД / расход материалов → один файл
             text = QLabel(f"{os.path.basename(src)}  →  {os.path.basename(out)} · всего {qty} шт")
             text.setToolTip(out)
         else:

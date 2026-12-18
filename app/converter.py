@@ -33,7 +33,6 @@ DEFAULT_ACCOUNT = "10.01"          # «Счет учета» в файле «П�
 DEFAULT_EXPENSE_ACCOUNT = "10.01"  # «Счет учета» в файле «Расход материалов»
 DEFAULT_VAT_ACCOUNT = "19.03"  # «Счет НДС» в файле «Услуги» (УПД)
 DEFAULT_COUNTRY = "Россия"  # «Страна происхождения» в файле «Расход материалов»
-EXPENSE_PREFIX = "Расход материалов"
 
 # --- Чтение входного файла ----------------------------------------------------
 
@@ -641,59 +640,20 @@ def extract_expense(path):
     return ReportInfo(title=full_title, items=items)
 
 
-_MONTH_TITLES = (
-    ("январ", "Январь"), ("феврал", "Февраль"), ("март", "Март"), ("апрел", "Апрель"),
-    ("май", "Май"), ("мая", "Май"), ("июн", "Июнь"), ("июл", "Июль"),
-    ("август", "Август"), ("сентябр", "Сентябрь"), ("октябр", "Октябрь"),
-    ("ноябр", "Ноябрь"), ("декабр", "Декабрь"),
-)
+def _expense_basename(src_name):
+    """Имя результата для расхода материалов — из имени исходного файла.
 
-
-def _expense_stamp(title):
-    """«АКТ … № 4. Ноябрь 2026г.» -> «№ 4 Ноябрь 2026» (день в акте не указан)."""
-    if not title:
-        return None
-    m_no = re.search(r"№\s*(\d+)", title)
-    if not m_no:
-        return None
-    m_my = re.search(r"([а-яё]+)\.?\s+(\d{4})", title.lower())
-    if m_my:
-        word, year = m_my.group(1), m_my.group(2)
-        for stem, month in _MONTH_TITLES:
-            if word.startswith(stem):
-                return f"№ {m_no.group(1)} {month} {year}"
-    return None
-
-
-def _expense_name_marker(src_name):
-    """Тип документа из имени исходного файла: «Акт» / «М-29» (если слово есть)."""
-    stem = os.path.splitext(os.path.basename(src_name))[0]
-    low = stem.lower()
-    markers = []
-    if "м-29" in low:
-        markers.append("М-29")
-    if re.search(r"(?<![а-яёa-z])акт(?![а-яёa-z])", low):
-        markers.append("Акт")
-    return " ".join(markers)
-
-
-def _expense_basename(title, src_name):
-    """Имя файла расхода материалов: «Расход материалов Акт № 4 Ноябрь 2026»,
-    «Расход материалов М-29 № 10 Ноябрь 2026» (тип — из имени исходного файла)."""
-    prefix = EXPENSE_PREFIX
-    marker = _expense_name_marker(src_name)
-    if marker:
-        prefix = f"{EXPENSE_PREFIX} {marker}"
-    stamp = _expense_stamp(title)
-    if stamp:
-        return f"{prefix} {stamp}"
+    Удаляется только стандартная фраза «материально-производственных запасов.»
+    (вместе с лишним пробелом/точкой): «01 Акт на списание материально-
+    производственных запасов. ВП3. Ноябрь 2026» -> «01 Акт на списание ВП3.
+    Ноябрь 2026». Остальное (включая «М-29 …», номер, объект, месяц) не меняется.
+    """
     root, _ = os.path.splitext(os.path.basename(src_name))
-    return f"{prefix} {root}"
-
-
-def is_expense_path(path):
-    """Файл «Расход материалов …» — единственный результат, без парных файлов."""
-    return os.path.basename(path).startswith(EXPENSE_PREFIX + " ")
+    cleaned = re.sub(
+        r"\s*материально[\s-]*производственных\s+запасов\.?\s*", " ", root,
+        flags=re.IGNORECASE)
+    cleaned = cleaned.strip()
+    return cleaned or root
 
 
 # --- Формирование печатной формы ----------------------------------------------
@@ -740,13 +700,15 @@ def _products_basename(title, src_name):
 
 
 def suggest_output_path(src_path, folder=None):
-    """Имя файла результата: «Продукты …» для отчета, «Услуги …» для УПД
-    (по умолчанию рядом с исходным файлом)."""
+    """Имя файла результата: «Продукты …» для отчета, «Услуги …» для УПД,
+    для расхода материалов — имя исходного файла без стандартной фразы
+    «материально-производственных запасов.» (по умолчанию рядом с исходным
+    файлом)."""
     kind, info = _extract_any(src_path)
     if kind == "упд":
         base = _services_basename(info.title, src_path)
     elif kind == "расход":
-        base = _expense_basename(info.title, src_path)
+        base = _expense_basename(src_path)
     else:
         base = _products_basename(info.title, src_path)
     folder = os.path.abspath(folder) if folder else os.path.dirname(os.path.abspath(src_path))
@@ -1333,6 +1295,11 @@ def _services_basename(title, src_name):
         return f"Услуги {stamp}"
     root, _ = os.path.splitext(os.path.basename(src_name))
     return f"Услуги {root}"
+
+
+def is_products_path(path):
+    """Файл «Продукты …» (из отчета) — парный «Материалы …»."""
+    return os.path.basename(path).startswith("Продукты ")
 
 
 def is_services_path(path):

@@ -96,7 +96,8 @@ ws_act.append([None, "Шайба квадратная кладочная (ШК-�
                None, "шт", 4, 20.0, 4, 20.0, 0, 0, "Крепление лесов"])
 ws_act.append([None, None, None, None, None, 150.0, None, 210.0, None, 0, None])
 ws_act.append([None, "Всего по настоящему акту списано материалов на общую сумму: 190,00"])
-XLSX_ACT = os.path.join("_build", "test Акт материалов.xlsx")
+XLSX_ACT = os.path.join(
+    "_build", "01 Акт на списание материально-производственных запасов. ВП3. Ноябрь 2026.xlsx")
 wb_act.save(XLSX_ACT)
 
 assert converter.detect_doc_kind(XLSX_ACT) == "расход"
@@ -110,9 +111,9 @@ assert [(i.name, i.qty) for i in ex.items] == [
     ("Шайба квадратная кладочная (ШК-К)", 4),
 ], ex.items
 exp_suggest = converter.suggest_output_path(XLSX_ACT, "_build")
+# из имени источника удалена только «материально-производственных запасов.»
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(exp_suggest)) == \
-    "Расход материалов Акт № 12 Ноябрь 2026.xls", exp_suggest
-assert converter.is_expense_path(exp_suggest)
+    "01 Акт на списание ВП3. Ноябрь 2026.xls", exp_suggest
 EXP_OUT = os.path.join("_build", "test_expense_out.xls")
 rows_n, total = converter.make_form(XLSX_ACT, "10.01", EXP_OUT, "19.03",
                                    "Беларусь", "10.08")
@@ -166,7 +167,7 @@ ws_m29.append([None, None, "Председатель комиссии:", None, N
 ws_m29.cell(row=4, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
 ws_m29.cell(row=5, column=12).number_format = "#,##0.00"
 ws_m29.cell(row=6, column=12).number_format = "#,##0.000_ ;[Red]\\-#,##0.000\\ "
-XLSX_M29 = os.path.join("_build", "test М-29.xlsx")
+XLSX_M29 = os.path.join("_build", "10 М-29. Мангазея. Ноябрь 2026.xlsx")
 wb_m29.save(XLSX_M29)
 
 assert converter.detect_doc_kind(XLSX_M29) == "расход"
@@ -181,8 +182,9 @@ assert abs(m29.items[0].qty - 212.00398866) < 1e-8 and m29.items[0].decimals == 
 assert m29.items[1].qty == 25.0 and m29.items[1].decimals == 2
 assert f"{m29.items[0].qty:,.3f}" == "212.004"
 m29_suggest = converter.suggest_output_path(XLSX_M29, "_build")
+# «М-29 …» — имя исходного файла не меняется (только расширение .xls)
 assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(m29_suggest)) == \
-    "Расход материалов М-29 № 77 Ноябрь 2026.xls", m29_suggest
+    "10 М-29. Мангазея. Ноябрь 2026.xls", m29_suggest
 M29_OUT = os.path.join("_build", "test_m29_out.xls")
 rows_n, total = converter.make_form(XLSX_M29, "10.01", M29_OUT)
 assert rows_n == 2 and abs(total - 237.003989) < 1e-8, (rows_n, total)
@@ -191,10 +193,11 @@ m29s = m29b.sheet_by_name("Расход материалов")
 assert abs(m29s.cell_value(1, 1) - 212.00398866) < 1e-8 and m29s.cell_value(2, 1) == 25.0
 m29_fmt = m29b.format_map[m29b.xf_list[m29s.cell_xf_index(1, 1)].format_key].format_str
 assert m29_fmt == "#,##0.000", m29_fmt
-# маркер «Акт» — отдельным словом (не срабатывает на «фактура»)
-assert converter._expense_name_marker("04 Акт на списание.xlsx") == "Акт"
-assert converter._expense_name_marker("10 М-29. Мангазея.xlsx") == "М-29"
-assert converter._expense_name_marker("Счет-фактура № 1.xlsx") == ""
+# имя результата: удаляется только «материально-производственных запасов.»
+assert converter._expense_basename("Счет-фактура № 1.xlsx") == "Счет-фактура № 1"
+assert converter._expense_basename(
+    "04 АКТ на списание материально-производственных запасов. Гольяново 3.2.xlsx") == \
+    "04 АКТ на списание Гольяново 3.2"
 print("Форма М-29 (количество из «Фактический расход», нулевые строки пропущены, формат 0,000 сохранён): OK")
 
 # Рабочий акт на списание (если файл есть локально)
@@ -207,9 +210,8 @@ if os.path.exists(ACT):
     assert len(ax.items) == 19, len(ax.items)
     assert sum(i.qty for i in ax.items) == 393, sum(i.qty for i in ax.items)
     assert ax.items[0].name.startswith("D.BOR Сверло")
-    assert converter._expense_stamp(ax.title) == "№ 4 Ноябрь 2026", ax.title
-    assert converter._expense_basename(ax.title, ACT) == \
-        "Расход материалов Акт № 4 Ноябрь 2026"
+    assert converter._expense_basename(ACT) == \
+        "04 Акт на списание ПРЯД3. Ноябрь 2026"
     print("Акт на списание (ПРЯД3, ноябрь 2026): 19 строк, 393 шт: OK")
 
 # --- Рабочие документы не публикуются: без фикстур тесты аккуратно пропускаем -----
