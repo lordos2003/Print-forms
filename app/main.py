@@ -18,12 +18,13 @@ from PySide6.QtWidgets import (
 )
 
 from converter import (
-    DEFAULT_ACCOUNT, DEFAULT_COUNTRY, DEFAULT_VAT_ACCOUNT, is_expense_path,
-    is_services_path, make_form, materials_load_path_for, suggest_output_path
+    DEFAULT_ACCOUNT, DEFAULT_COUNTRY, DEFAULT_EXPENSE_ACCOUNT, DEFAULT_VAT_ACCOUNT,
+    is_expense_path, is_services_path, make_form, materials_load_path_for,
+    suggest_output_path
 )
 
 APP_NAME = "Печатная форма"
-APP_VERSION = "1.11"  # единая точка: .spec отсюда берет версию в имя exe
+APP_VERSION = "1.12"  # единая точка: .spec отсюда берет версию в имя exe
 EXTENSIONS = (".xls", ".xlsx", ".xlsm", ".pdf")
 
 # --- Темы ---------------------------------------------------------------------
@@ -129,20 +130,23 @@ class Worker(QThread):
     all_done = Signal(int, int)          # успешно, всего
 
     def __init__(self, files, account, folder, vat_account=DEFAULT_VAT_ACCOUNT,
-                 country=DEFAULT_COUNTRY, parent=None):
+                 country=DEFAULT_COUNTRY, expense_account=DEFAULT_EXPENSE_ACCOUNT,
+                 parent=None):
         super().__init__(parent)
         self.files = files
         self.account = account
         self.folder = folder
         self.vat_account = vat_account
         self.country = country
+        self.expense_account = expense_account
 
     def run(self):
         ok = 0
         for src in self.files:
             try:
                 out = suggest_output_path(src, self.folder)
-                _, total_qty = make_form(src, self.account, out, self.vat_account, self.country)
+                _, total_qty = make_form(src, self.account, out, self.vat_account,
+                                         self.country, self.expense_account)
                 self.file_done.emit(src, out, total_qty)
                 ok += 1
             except Exception as exc:  # показываем пользователю текст ошибки
@@ -245,6 +249,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings("GalaktykaTools", APP_NAME)
+        self.settings.remove("folder")  # папка всегда по умолчанию — рядом с исходником
         self.files = []
         self.worker = None
         self.setWindowIcon(make_app_icon())
@@ -323,56 +328,72 @@ class MainWindow(QMainWindow):
         lbl2.setObjectName("CardTitle")
         opt_lay.addWidget(lbl2)
 
-        grid = QHBoxLayout()
-        grid.setSpacing(12)
+        fields_row = QHBoxLayout()
+        fields_row.setSpacing(12)
+
         acc_box = QVBoxLayout()
-        acc_lbl = QLabel("Счет учета")
+        acc_lbl = QLabel("Счет учета (Продукты)")
         acc_lbl.setObjectName("Hint")
         self.account_edit = QLineEdit(self.settings.value("account", DEFAULT_ACCOUNT))
-        self.account_edit.setFixedWidth(140)
+        self.account_edit.setFixedWidth(130)
         self.account_edit.setToolTip(
-            "Значение колонки «Счет учета» в файлах «Продукты» и «Расход материалов»")
+            "Значение колонки «Счет учета» в файле «Продукты» (отчет о продукции)")
         acc_box.addWidget(acc_lbl)
         acc_box.addWidget(self.account_edit)
-        grid.addLayout(acc_box)
+        fields_row.addLayout(acc_box)
+
+        expense_acc_box = QVBoxLayout()
+        expense_acc_lbl = QLabel("Счет учета (Расход материалов)")
+        expense_acc_lbl.setObjectName("Hint")
+        self.expense_account_edit = QLineEdit(
+            self.settings.value("expense_account", DEFAULT_EXPENSE_ACCOUNT))
+        self.expense_account_edit.setFixedWidth(130)
+        self.expense_account_edit.setToolTip(
+            "Значение колонки «Счет учета» в файле «Расход материалов» "
+            "(акт на списание / М-29)")
+        expense_acc_box.addWidget(expense_acc_lbl)
+        expense_acc_box.addWidget(self.expense_account_edit)
+        fields_row.addLayout(expense_acc_box)
 
         vat_box = QVBoxLayout()
-        vat_lbl = QLabel("Счет НДС")
+        vat_lbl = QLabel("Счет НДС (Услуги)")
         vat_lbl.setObjectName("Hint")
         self.vat_edit = QLineEdit(self.settings.value("vat_account", DEFAULT_VAT_ACCOUNT))
-        self.vat_edit.setFixedWidth(140)
-        self.vat_edit.setToolTip("Значение колонки «Счет НДС» в файле «Услуги» (загрузка из УПД)")
+        self.vat_edit.setFixedWidth(130)
+        self.vat_edit.setToolTip(
+            "Значение колонки «Счет НДС» в файле «Услуги» (загрузка из УПД)")
         vat_box.addWidget(vat_lbl)
         vat_box.addWidget(self.vat_edit)
-        grid.addLayout(vat_box)
+        fields_row.addLayout(vat_box)
 
         country_box = QVBoxLayout()
         country_lbl = QLabel("Страна происхождения")
         country_lbl.setObjectName("Hint")
         self.country_edit = QLineEdit(self.settings.value("country", DEFAULT_COUNTRY))
-        self.country_edit.setFixedWidth(160)
+        self.country_edit.setFixedWidth(150)
         self.country_edit.setToolTip(
             "Значение колонки «Страна происхождения» в файле «Расход материалов»")
         country_box.addWidget(country_lbl)
         country_box.addWidget(self.country_edit)
-        grid.addLayout(country_box)
+        fields_row.addLayout(country_box)
+        fields_row.addStretch(1)
+        opt_lay.addLayout(fields_row)
 
-        dir_box = QVBoxLayout()
         dir_lbl = QLabel("Папка для сохранения")
         dir_lbl.setObjectName("Hint")
         dir_row = QHBoxLayout()
-        self.folder_edit = QLineEdit(self.settings.value("folder", ""))
-        self.folder_edit.setPlaceholderText("по умолчанию — рядом с отчетом")
+        self.folder_edit = QLineEdit("")
+        self.folder_edit.setPlaceholderText("по умолчанию — рядом с исходным файлом")
+        self.folder_edit.setToolTip(
+            "Если поле пустое, файлы сохраняются в папку исходного файла")
         browse = QPushButton("Обзор…")
         browse.setObjectName("Secondary")
         browse.setCursor(Qt.PointingHandCursor)
         browse.clicked.connect(self.browse_folder)
         dir_row.addWidget(self.folder_edit, 1)
         dir_row.addWidget(browse)
-        dir_box.addWidget(dir_lbl)
-        dir_box.addLayout(dir_row)
-        grid.addLayout(dir_box, 1)
-        opt_lay.addLayout(grid)
+        opt_lay.addWidget(dir_lbl)
+        opt_lay.addLayout(dir_row)
         body_lay.addWidget(card_opt)
 
         # Кнопка формирования
@@ -453,7 +474,12 @@ class MainWindow(QMainWindow):
             self.add_files(files)
 
     def browse_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Папка для сохранения", self.folder_edit.text() or "")
+        start = self.folder_edit.text().strip()
+        if not start and self.files:
+            start = os.path.dirname(self.files[0])
+        if not start:
+            start = os.path.expanduser("~")
+        folder = QFileDialog.getExistingDirectory(self, "Папка для сохранения", start)
         if folder:
             self.folder_edit.setText(folder)
 
@@ -503,9 +529,9 @@ class MainWindow(QMainWindow):
             self._show_error_row(None, f"Папка не существует: {folder}")
             return
         self.settings.setValue("account", self.account_edit.text().strip())
+        self.settings.setValue("expense_account", self.expense_account_edit.text().strip())
         self.settings.setValue("vat_account", self.vat_edit.text().strip())
         self.settings.setValue("country", self.country_edit.text().strip())
-        self.settings.setValue("folder", self.folder_edit.text().strip())
 
         self._clear_results()
         self.results_card.setVisible(True)
@@ -514,9 +540,12 @@ class MainWindow(QMainWindow):
         self.run_btn.setText("Формирование…")
 
         account = self.account_edit.text().strip() or DEFAULT_ACCOUNT
+        expense_account = (self.expense_account_edit.text().strip()
+                           or DEFAULT_EXPENSE_ACCOUNT)
         vat_account = self.vat_edit.text().strip() or DEFAULT_VAT_ACCOUNT
         country = self.country_edit.text().strip() or DEFAULT_COUNTRY
-        self.worker = Worker(list(self.files), account, folder, vat_account, country)
+        self.worker = Worker(list(self.files), account, folder, vat_account,
+                             country, expense_account)
         self.worker.file_done.connect(self._on_file_done)
         self.worker.file_failed.connect(self._show_error_row)
         self.worker.all_done.connect(self._on_all_done)

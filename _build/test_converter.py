@@ -109,7 +109,8 @@ assert re.sub(r"\s*\(\d+\)\.xls$", ".xls", os.path.basename(exp_suggest)) == \
     "Расход материалов Акт № 12 Ноябрь 2026.xls", exp_suggest
 assert converter.is_expense_path(exp_suggest)
 EXP_OUT = os.path.join("_build", "test_expense_out.xls")
-rows_n, total = converter.make_form(XLSX_ACT, "10.08", EXP_OUT, "19.03", "Беларусь")
+rows_n, total = converter.make_form(XLSX_ACT, "10.01", EXP_OUT, "19.03",
+                                   "Беларусь", "10.08")
 assert (rows_n, total) == (2, 11), (rows_n, total)
 eb = xlrd.open_workbook(EXP_OUT, formatting_info=True)
 assert eb.sheet_names() == ["Расход материалов"], eb.sheet_names()

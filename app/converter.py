@@ -29,7 +29,8 @@ ROW_HEIGHT = 288  # twips (1/20 pt)
 FONT_NAME = "Calibri"
 FONT_HEIGHT = 11  # pt
 
-DEFAULT_ACCOUNT = "10.01"
+DEFAULT_ACCOUNT = "10.01"          # «Счет учета» в файле «Продукты»
+DEFAULT_EXPENSE_ACCOUNT = "10.01"  # «Счет учета» в файле «Расход материалов»
 DEFAULT_VAT_ACCOUNT = "19.03"  # «Счет НДС» в файле «Услуги» (УПД)
 DEFAULT_COUNTRY = "Россия"  # «Страна происхождения» в файле «Расход материалов»
 EXPENSE_PREFIX = "Расход материалов"
@@ -1387,17 +1388,18 @@ def write_services_load(items, out_path, vat_account=DEFAULT_VAT_ACCOUNT):
 
 
 def make_form(src_path, account, out_path, vat_account=DEFAULT_VAT_ACCOUNT,
-              country=DEFAULT_COUNTRY):
+              country=DEFAULT_COUNTRY, expense_account=DEFAULT_EXPENSE_ACCOUNT):
     """Полный цикл: чтение документа -> файлы для загрузки в 1С.
 
     Отчет о продукции: два плоских файла — out_path «Продукты № N от
     ДД.ММ.ГГГГ.xls» (лист «Продукция», одна строка на кассету) и рядом
-    «Материалы № N от ДД.ММ.ГГГГ.xls» (лист «Материалы», сводная за отчет).
+    «Материалы № N от ДД.ММ.ГГГГ.xls» (лист «Материалы», сводная за отчет);
+    account — «Счет учета» в «Продукты».
     УПД / счет-фактура: один файл «Услуги № N от ДД.ММ.ГГГГ.xls» (лист
     «Услуги», по строке на услугу; vat_account — колонка «Счет НДС»).
-    Акт на списание материалов: один файл «Расход материалов … .xls» (лист
-    «Расход материалов»; account — «Счет учета», country — «Страна
-    происхождения»).
+    Акт на списание материалов / М-29: один файл «Расход материалов … .xls»
+    (лист «Расход материалов»; expense_account — «Счет учета», country —
+    «Страна происхождения»).
     Печатная форма (write_form) не формируется — по решению пользователя;
     функция сохранена на случай возврата.
     Возвращает (число позиций, суммарное количество).
@@ -1407,7 +1409,8 @@ def make_form(src_path, account, out_path, vat_account=DEFAULT_VAT_ACCOUNT,
         write_services_load(info.items, out_path, vat_account or DEFAULT_VAT_ACCOUNT)
         return len(info.items), round(sum(s.qty or 0 for s in info.items), 6)
     if kind == "расход":
-        write_expense_load(info.items, out_path, account or DEFAULT_ACCOUNT,
+        write_expense_load(info.items, out_path,
+                           expense_account or DEFAULT_EXPENSE_ACCOUNT,
                            country or DEFAULT_COUNTRY)
         return len(info.items), round(sum(item.qty or 0 for item in info.items), 6)
 

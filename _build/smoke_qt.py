@@ -64,8 +64,12 @@ print("worker: OK ->", name, "+", mat_name)
 # 3b. УПД → файл «Услуги», счет НДС из поля интерфейса
 UPD = os.path.join(os.path.dirname(__file__), "..", "Печатная форма УПД №685 от 23.11.26.pdf")
 assert win.vat_edit.text() == "19.03", "поле «Счет НДС» по умолчанию"
-assert win.account_edit.text() == "10.01", "поле «Счет учета» по умолчанию"
+assert win.account_edit.text() == "10.01", "поле «Счет учета (Продукты)» по умолчанию"
+assert win.expense_account_edit.text() == "10.01", \
+    "поле «Счет учета (Расход материалов)» по умолчанию"
 assert win.country_edit.text() == "Россия", "поле «Страна происхождения» по умолчанию"
+assert win.folder_edit.text() == "", "папка по умолчанию должна быть пустой"
+assert "рядом с исходным файлом" in win.folder_edit.placeholderText()
 if os.path.exists(UPD):
     test_q2 = []
     worker2 = ui.Worker([UPD], "10.01", OUT_DIR, "21.01")
@@ -86,7 +90,7 @@ ACT = os.path.join(os.path.dirname(__file__), "..", "Расход материа
                    "04 Акт на списание материально-производственных запасов. ПРЯД3. Ноябрь 2026.xlsx")
 if os.path.exists(ACT):
     test_q3 = []
-    worker3 = ui.Worker([ACT], "10.08", OUT_DIR, "19.03", "Казахстан")
+    worker3 = ui.Worker([ACT], "10.01", OUT_DIR, "19.03", "Казахстан", "10.08")
     worker3.file_done.connect(lambda s, o, t: test_q3.append((o, t)))
     worker3.run()
     assert len(test_q3) == 1 and os.path.isfile(test_q3[0][0]), f"воркер расхода: {test_q3}"
@@ -99,6 +103,15 @@ if os.path.exists(ACT):
     assert [es.cell_value(0, c) for c in range(4)] == list(converter.EXPENSE_HEADERS)
     assert es.cell_value(1, 2) == "10.08" and es.cell_value(1, 3) == "Казахстан"
     print("worker Расход материалов: OK ->", os.path.basename(test_q3[0][0]))
+    # у «Продуктов» счет учета отдельный, не совпадает со счетом расхода
+    test_q4 = []
+    worker4 = ui.Worker([SRC], "10.77", OUT_DIR, "19.03", "Россия", "10.08")
+    worker4.file_done.connect(lambda s, o, t: test_q4.append((o, t)))
+    worker4.run()
+    pr = xlrd.open_workbook(test_q4[0][0]).sheet_by_name("Продукция")
+    assert pr.cell_value(1, 2) == "10.77", pr.cell_value(1, 2)
+    print("worker Продукты (отдельный счет учета): OK ->",
+          os.path.basename(test_q4[0][0]))
 
 # 4. Прогон через интерфейс
 win.folder_edit.setText(OUT_DIR)
